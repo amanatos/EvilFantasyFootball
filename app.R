@@ -309,17 +309,15 @@ how_to_score_page <- function() {
                   span(class = "brand-text", "Evil Fantasy Football")),
               div(class = "award-name potw-title", "How to Score")),
           div(class = "prose",
-              p("In normal fantasy football you root for touchdowns. Here, you root for chaos. ",
-                "Every interception, sack, fumble and shanked field goal puts points on the board, ",
-                "while yards and touchdowns take them away. The more a player hurts their own team, ",
-                "the more they help yours."),
-              p("Scores come from each player's weekly box score. A player also picks up a point ",
-                "whenever their team loses, because nothing says evil like a loss. Red numbers ",
+              p("In Evil Fantasy Football, instead of rooting for yards and touchdowns, you want the opposite. Interceptions, incompletions, 
+                sacks, drops, fumbles, or anything negative that a player can do. Even something as simple as losing the game."),
+              p("Scores come from each player's weekly box score. A player also gets a one point bonus ",
+                "whenever their team loses. If your player ever contributes to the illustrious one-point safety, they get 1000 points. Red numbers ",
                 "add evil points; grey numbers take them away. Yardage is scored per yard, so ",
                 "a 300-yard passing day is worth \u221212."),
               p("Team Defense / Special Teams scoring has its own board under Position Leaders. ",
                 "The awards and history boards track individual players (QB, RB, WR, TE, K and P)."),
-              p(class = "prose-kicker", "Higher score = more evil. Draft accordingly.")),
+              p(class = "prose-kicker", "Please Draft Responsibly")),
           div(class = "score-grid", lapply(unique(SCORING$category), scoring_card))))
 }
 
@@ -374,12 +372,12 @@ history_intro <- function() {
   div(class = "text-wrap history-intro",
       div(class = "prose",
           # ---- Filler text: replace with your own ----
-          p("Long before this league existed, NFL players were already putting up ",
-            "gloriously evil numbers. These boards go back to 1999 and score every game, ",
-            "season, quarter and play with today's rules, so you can see how this year's ",
-            "villains stack up against the all-time greats of disaster."),
-          p("This season counts too: break a record this year and you'll show up here ",
-            "right away.")))
+          p("Although this league was made in 2026 players have been playing Evil Fantasy ",
+            "Football without even knowing it. These boards go back to 1999 and score every game, ",
+            "season, quarter and play. Here, we see if any of this year's ",
+            "players stack up against the all-time villains."),
+          p("This season counts too: break a record ",
+            "if you dare.")))
 }
 
 # Social media links shown at the bottom of the About page
@@ -412,13 +410,13 @@ about_page <- function() {
               div(class = "award-name potw-title", "About")),
           div(class = "prose",
               # ---- Filler text: replace with your own ----
-              p("Evil Fantasy Football started with a simple question: what if we cheered for the ",
-                "worst plays in football instead of the best? The pick-six in the fourth quarter. ",
-                "The strip-sack on the opening drive. The 29-yard field goal that somehow doinks ",
-                "off both uprights. In this league, those are highlights."),
-              p("Every week, our scoring flips the usual rules upside down. Turnovers, sacks, drops ",
-                "and missed kicks rack up points, while touchdowns and big gains cost you. Build ",
-                "a roster of chaos, cross your fingers for bad snaps, and may the worst team win.")),
+              p("Evil Fantasy Football was inspired by leagues that reward kickers for missing field goals. ",
+                "What if that idea was applied to every single position? Quarterbacks throwing picks. ",
+                "A crucial drop or fumble. Defenses that get rewarded for ALLOWING ",
+                "points. In Evil Fantasy Football, you want to draft the worst team possibe."),
+              p("But the players have to play. Turnovers, sacks, drops ",
+                "and missed kicks light up the scoreboard, but touchdowns and big gains are penalized. Only ",
+                "so many have what it takes to build such a diabolical roster. May the worst team win!")),
           prophecy_scroll(),
           div(class = "prose",
               h4(class = "prose-head", "The Awards"),
@@ -475,7 +473,7 @@ ui <- navbarPage(
       div(class = "hero-controls",
           checkboxInput("include_post", "Include playoff games", value = FALSE),
           span(class = "hero-updated",
-               paste0("Data through week ", latest_week, " \u00b7 Higher score = more evil")))
+               paste0("Data through week ", latest_week, " \u00b7 How bad can they possibly be?")))
     )
   ),
 
