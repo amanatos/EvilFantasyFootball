@@ -192,8 +192,7 @@ potw_page <- function() {
               div(class = "potw-col", lapply(seq_len(half), potw_row)),
               div(class = "potw-col", lapply((half + 1):N_REG_WEEKS, potw_row))),
           div(class = "award-note",
-              "Highest single-game score each regular-season week. ",
-              "Crowned once every game that week is final.")))
+              "The award list you DON'T want to see your favorite player on.")))
 }
 
 # Small banner at the bottom of every page
@@ -372,12 +371,10 @@ history_intro <- function() {
   div(class = "text-wrap history-intro",
       div(class = "prose",
           # ---- Filler text: replace with your own ----
-          p("Although this league was made in 2026 players have been playing Evil Fantasy ",
+          p("Although this league was made in 2026, players have been playing Evil Fantasy ",
             "Football without even knowing it. These boards go back to 1999 and score every game, ",
             "season, quarter and play. Here, we see if any of this year's ",
-            "players stack up against the all-time villains."),
-          p("This season counts too: break a record ",
-            "if you dare.")))
+            "players stack up against the all-time villains.")))
 }
 
 # Social media links shown at the bottom of the About page
