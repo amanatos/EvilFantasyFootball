@@ -1,0 +1,633 @@
+/* =========================================================================
+   Evil Fantasy Football theme
+   Colors and fonts live in the variables below; tweak them in one place.
+   ========================================================================= */
+
+:root {
+  --eff-bg:        #0b0b0b;
+  --eff-cream:     #ece3cf;
+  --eff-cream-dim: #b9ab8f;
+  --eff-red:       #8e1b1f;   /* script year, accents */
+  --eff-red-hi:    #8a1418;   /* rank box top */
+  --eff-red-lo:    #5c0b0e;   /* rank box bottom / row start */
+  --eff-red-deep:  #2a0507;   /* row fade-out */
+
+  --font-gothic: "Grenze Gotisch", "UnifrakturMaguntia", serif;
+  --font-script: "Great Vibes", cursive;
+  --font-cond:   "Oswald", "Arial Narrow", sans-serif;
+  --font-serif:  "Libre Baskerville", Georgia, serif;
+
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.09 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  --scratches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='s'><feTurbulence type='fractalNoise' baseFrequency='0.004 0.09' numOctaves='2' seed='7'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -2.2 1.1'/></filter><rect width='100%25' height='100%25' filter='url(%23s)' opacity='0.025'/></svg>");
+}
+
+/* ---- Page background: grungy black --------------------------------------- */
+
+html, body {
+  background-color: var(--eff-bg) !important;
+  color: var(--eff-cream);
+}
+body {
+  background-image:
+    var(--noise),
+    var(--scratches),
+    radial-gradient(ellipse 70% 45% at 50% 0%, rgba(255,255,255,0.07), transparent 70%),
+    radial-gradient(ellipse at 50% 120%, rgba(0,0,0,0.9), transparent 60%);
+  background-attachment: fixed;
+  font-family: var(--font-cond);
+  padding-bottom: 60px;
+}
+
+/* ---- Navbar --------------------------------------------------------------- */
+
+.navbar {
+  background: rgba(0,0,0,0.75) !important;
+  border-bottom: 1px solid rgba(236,227,207,0.08);
+  backdrop-filter: blur(4px);
+}
+.nav-brand {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 1.5rem;
+  color: var(--eff-cream);
+}
+.navbar .nav-link {
+  font-family: var(--font-cond);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--eff-cream-dim) !important;
+  border-bottom: 2px solid transparent;
+}
+.navbar .nav-link.active,
+.navbar .nav-link:hover {
+  color: var(--eff-cream) !important;
+  border-bottom-color: var(--eff-red);
+}
+
+/* ---- Brand lockup: blackletter title over a red script year -------------- */
+
+.brand-lockup {
+  position: relative;
+  display: inline-block;
+  text-align: center;
+  line-height: 1;
+}
+.brand-year {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -54%) rotate(-4deg);
+  font-family: var(--font-script);
+  color: var(--eff-red);
+  opacity: 1;
+  white-space: nowrap;
+  z-index: 0;
+  pointer-events: none;
+}
+.brand-text {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  color: var(--eff-cream);
+  text-shadow: 0 2px 0 rgba(0,0,0,0.6), 0 0 18px rgba(0,0,0,0.8);
+  white-space: nowrap;
+}
+.brand-lg .brand-text { font-size: clamp(2.6rem, 7vw, 5rem); }
+.brand-lg .brand-year { font-size: clamp(5.5rem, 14vw, 10rem); }
+.brand-sm .brand-text { font-size: 2rem; }
+.brand-sm .brand-year { font-size: 4.6rem; }
+
+/* ---- Hero ----------------------------------------------------------------- */
+
+.hero {
+  text-align: center;
+  padding: 36px 20px 10px;
+}
+.hero-helmet {
+  display: block;
+  margin: 18px auto 0;
+  max-width: 210px;
+  width: 40%;
+  filter: drop-shadow(0 12px 24px rgba(0,0,0,0.8));
+}
+.hero-tagline {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: var(--eff-cream);
+  margin-top: 18px;
+}
+.hero-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 14px;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  color: var(--eff-cream-dim);
+}
+.hero-controls .form-group,
+.hero-controls .checkbox { margin: 0; }
+.hero-controls label { color: var(--eff-cream); cursor: pointer; }
+.hero-controls input[type=checkbox] { accent-color: var(--eff-red); }
+
+/* ---- Award cards ---------------------------------------------------------- */
+
+.award-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 32px;
+  max-width: 1120px;
+  margin: 24px auto 0;
+  padding: 0 16px;
+}
+.award-card {
+  background-color: rgba(0,0,0,0.35);
+  background-image: var(--noise);
+  border: 1px solid rgba(236,227,207,0.06);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+  padding: 26px 22px 18px;
+}
+.award-head {
+  text-align: center;
+  margin-bottom: 18px;
+}
+.award-name,
+.award-sub {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  color: var(--eff-cream);
+  line-height: 1.05;
+}
+.award-name { font-size: 1.55rem; margin-top: 2px; }
+.award-sub  { font-size: 1.55rem; }
+.award-note {
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--eff-cream-dim);
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+/* ---- Leaderboard rows ----------------------------------------------------- */
+
+.lb-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 68px;
+  margin-bottom: 12px;
+}
+.lb-rank {
+  flex: 0 0 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, var(--eff-red-hi), var(--eff-red-lo));
+  color: var(--eff-cream);
+  font-family: var(--font-cond);
+  font-weight: 500;
+  font-size: 46px;
+  line-height: 1;
+}
+.lb-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  overflow: hidden;
+  background:
+    var(--noise),
+    linear-gradient(90deg, var(--eff-red-lo) 0%, #3d0709 45%, var(--eff-red-deep) 100%);
+}
+.lb-score {
+  flex: 0 0 auto;
+  min-width: 96px;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 32px;
+  color: var(--eff-cream);
+  letter-spacing: 0.01em;
+}
+.lb-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.02;
+  text-transform: uppercase;
+  color: var(--eff-cream);
+}
+.lb-first {
+  font-family: var(--font-cond);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+}
+.lb-last {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 23px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-meta {
+  font-family: var(--font-cond);
+  font-weight: 400;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--eff-cream-dim);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Hide the team / week line to match the Canva mockup exactly:
+   .lb-meta { display: none; } */
+
+.lb-headshot {
+  flex: 0 0 94px;
+  width: 94px;
+  height: 68px;
+  align-self: flex-end;
+  object-fit: cover;
+  object-position: center top;
+}
+.lb-headshot-empty {
+  background: radial-gradient(circle at 50% 38%, rgba(236,227,207,0.18) 0 16px, transparent 17px),
+              radial-gradient(ellipse 30px 22px at 50% 100%, rgba(236,227,207,0.18) 0 100%, transparent 101%);
+}
+.lb-empty {
+  text-align: center;
+  color: var(--eff-cream-dim);
+  font-style: italic;
+  padding: 20px 0;
+}
+
+/* ---- Position sub-tabs (pills) ------------------------------------------- */
+
+#pos_tabs {
+  justify-content: center;
+  gap: 6px;
+  margin-top: 18px;
+}
+#pos_tabs .nav-link {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--eff-cream-dim);
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(236,227,207,0.1);
+  border-radius: 0;
+  min-width: 56px;
+  text-align: center;
+}
+#pos_tabs .nav-link.active,
+#pos_tabs .nav-link:hover {
+  color: var(--eff-cream);
+  background: linear-gradient(180deg, var(--eff-red-hi), var(--eff-red-lo));
+  border-color: transparent;
+}
+
+/* ---- Player of the Week ------------------------------------------------- */
+
+.potw-wrap { max-width: 1000px; margin: 24px auto 0; padding: 0 16px; }
+.potw-title { font-size: 2rem; }
+.potw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 0 36px;
+}
+.potw-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 58px;
+  margin-bottom: 10px;
+}
+.potw-headshot {
+  flex: 0 0 80px;
+  width: 80px;
+  height: 58px;
+  object-fit: cover;
+  object-position: center top;
+}
+.potw-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  background:
+    var(--noise),
+    linear-gradient(90deg, var(--eff-red-lo) 0%, #3d0709 55%, var(--eff-red-deep) 100%);
+}
+.potw-body .lb-last  { font-size: 21px; }
+.potw-week {
+  flex: 0 0 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, var(--eff-red-hi), var(--eff-red-lo));
+  color: var(--eff-cream);
+  font-family: var(--font-cond);
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.potw-week-label { font-size: 13px; letter-spacing: 0.04em; }
+.potw-week-num   { font-size: 22px; margin-top: 2px; }
+
+/* Weeks not played yet */
+.potw-future .potw-body { background: var(--noise), linear-gradient(90deg, #2c0607, #1a0405); }
+.potw-future .lb-name   { color: var(--eff-cream-dim); }
+.potw-future .potw-week { opacity: 0.75; }
+
+/* ---- Footer: current Player of the Week ---------------------------------- */
+
+.site-footer {
+  text-align: center;
+  margin-top: 48px;
+  padding: 24px 16px 0;
+  border-top: 1px solid rgba(236,227,207,0.06);
+}
+.potw-banner {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  text-align: left;
+  background: var(--noise), linear-gradient(90deg, var(--eff-red-lo), var(--eff-red-deep));
+  border-left: 4px solid var(--eff-red-hi);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.6);
+}
+.potw-banner-headshot {
+  width: 74px;
+  height: 54px;
+  object-fit: cover;
+  object-position: center top;
+  align-self: flex-end;
+}
+.potw-banner-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 18px 6px 12px;
+  line-height: 1.1;
+}
+.potw-banner-label {
+  font-family: var(--font-cond);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+}
+.potw-banner-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 1.35rem;
+  color: var(--eff-cream);
+}
+.site-footer .hero-tagline { margin-top: 16px; font-size: 1rem; }
+
+/* ---- Small screens -------------------------------------------------------- */
+
+@media (max-width: 480px) {
+  .award-grid { grid-template-columns: 1fr; padding: 0 8px; }
+  .lb-rank  { flex-basis: 46px; font-size: 36px; }
+  .lb-score { min-width: 78px; font-size: 26px; }
+  .lb-last  { font-size: 19px; }
+  .lb-headshot { flex-basis: 76px; width: 76px; }
+  .potw-grid { grid-template-columns: 1fr; }
+}
+
+/* An odd card out (e.g. the 5th award) sits centered on its own row */
+.award-grid > .award-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 100%;
+  max-width: 544px;
+}
+
+/* ---- How to Score / About pages ------------------------------------------ */
+
+.text-wrap { max-width: 900px; margin: 24px auto 0; padding: 0 16px; }
+.prose {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 0.98rem;
+  line-height: 1.7;
+  color: var(--eff-cream);
+  max-width: 700px;
+  margin: 0 auto 8px;
+}
+.prose p { margin-bottom: 1em; }
+.prose b { font-family: var(--font-cond); font-weight: 600; letter-spacing: 0.02em; }
+.prose ul { padding-left: 1.2em; }
+.prose li { margin-bottom: 0.4em; }
+.prose li::marker { color: var(--eff-red); }
+.prose-head {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 1.5rem;
+  color: var(--eff-cream);
+  margin: 1.4em 0 0.5em;
+}
+.prose-kicker {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 1.3rem;
+  text-align: center;
+  color: var(--eff-cream);
+  margin-top: 1.2em;
+}
+
+.score-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.score-card {
+  background: var(--noise), rgba(0,0,0,0.35);
+  border: 1px solid rgba(236,227,207,0.06);
+}
+.score-cat {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--eff-cream);
+  padding: 8px 12px;
+  background: linear-gradient(90deg, var(--eff-red-hi), var(--eff-red-deep));
+}
+.score-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(236,227,207,0.05);
+  font-family: var(--font-cond);
+  font-size: 15px;
+  color: var(--eff-cream);
+}
+.score-row:last-child { border-bottom: none; }
+.score-pts { font-weight: 600; font-size: 17px; white-space: nowrap; }
+.score-evil { color: #e0474c; }
+.score-good { color: var(--eff-cream-dim); }
+
+/* ---- Social links (About page) ------------------------------------------- */
+
+.socials {
+  text-align: center;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(236,227,207,0.08);
+}
+.socials-label {
+  font-family: var(--font-cond);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+  margin-bottom: 10px;
+}
+.socials-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.social-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--eff-cream) !important;
+  background: linear-gradient(180deg, var(--eff-red-hi), var(--eff-red-lo));
+  border: 1px solid rgba(236,227,207,0.08);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.social-btn:hover {
+  filter: brightness(1.2);
+  transform: translateY(-1px);
+}
+.social-btn .fa, .social-btn .fab, .social-btn svg { font-size: 17px; }
+
+/* ---- History page --------------------------------------------------------- */
+.history-note { margin-top: 18px; font-size: 0.8rem; }
+
+/* Team logos in the headshot slot (D/ST) */
+.lb-logo { filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6)); }
+
+/* Intro text above the History boards */
+.history-intro { margin-top: 24px; }
+.history-intro .prose { text-align: center; }
+
+/* ---- The Prophecy scroll (About page) ------------------------------------ */
+
+.prophecy { margin: 26px auto 10px; text-align: center; }
+.scroll {
+  position: relative;
+  width: min(600px, 100%);
+  margin: 0 auto;
+  cursor: pointer;
+  outline: none;
+  filter: drop-shadow(0 14px 22px rgba(0,0,0,0.75));
+}
+.scroll:focus-visible { filter: drop-shadow(0 0 10px rgba(224,71,76,0.8)); }
+.scroll-roller {
+  display: block;
+  width: 100%;
+  height: auto;
+  position: relative;
+  z-index: 2;
+  transition: transform 0.3s ease;
+}
+.scroll-roller-bottom { margin-top: -10px; }
+.scroll:not(.open):hover .scroll-roller-top    { transform: translateY(-3px); }
+.scroll:not(.open):hover .scroll-roller-bottom { transform: translateY(3px); }
+
+/* The paper: rolled up (0 height) until .open */
+.scroll-paper {
+  position: relative;
+  z-index: 1;
+  margin-top: -6px;
+  max-height: 0;
+  overflow: hidden;
+  background: url("scroll_paper.png") center / 100% 100% no-repeat;
+  transition: max-height 1.6s cubic-bezier(0.45, 0, 0.2, 1);
+}
+.scroll.open .scroll-paper { max-height: 820px; }
+
+.scroll-text {
+  padding: 9% 14% 8%;
+  font-family: "IM Fell English", Georgia, serif;
+  font-style: italic;
+  font-size: clamp(13px, 2.6vw, 16px);
+  line-height: 1.5;
+  color: #3a2212;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.scroll.open .scroll-text { opacity: 1; transition-delay: 0.7s; }
+.scroll-title {
+  font-family: var(--font-gothic);
+  font-style: normal;
+  font-weight: 800;
+  font-size: clamp(1.4rem, 4.5vw, 2rem);
+  color: var(--eff-red-lo);
+  margin-bottom: 0.6em;
+}
+.scroll-stanza { margin: 0 0 1em; }
+.scroll-stanza:last-child { margin-bottom: 0; }
+
+/* Wax seal shown while the scroll is closed */
+.scroll-seal {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  width: 62px;
+  height: 62px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 34px;
+  color: rgba(236,227,207,0.85);
+  background: radial-gradient(circle at 38% 35%, #b3262b, #6e0d10 70%, #4a0709);
+  box-shadow: 0 3px 8px rgba(0,0,0,0.6), inset 0 0 0 4px rgba(0,0,0,0.18);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+  pointer-events: none;
+}
+.scroll.open .scroll-seal { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+
+.scroll-hint {
+  margin-top: 10px;
+  font-family: var(--font-cond);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+}
+.scroll-hint .hint-open { display: none; }
+.scroll.open + .scroll-hint .hint-open   { display: inline; }
+.scroll.open + .scroll-hint .hint-closed { display: none; }
