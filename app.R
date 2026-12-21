@@ -440,6 +440,15 @@ position_tab <- function(pos) {
   )
 }
 
+award_list <- function(d, ..., rows = leader_list) {
+  rest <- d[rank > 1]
+  tagList(
+    rows(d[rank == 1], ...),
+    if (nrow(rest)) tags$details(class = "more",
+                                 tags$summary(span(class = "when-closed", "Show top 5"), span(class = "when-open", "Hide top 5")),
+                                 rows(rest, ...)))
+}
+
 ui <- navbarPage(
   title = span(class = "nav-brand", "Evil Fantasy Football"),
   windowTitle = paste0("Evil Fantasy Football ", SEASON),
