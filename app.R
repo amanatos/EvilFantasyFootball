@@ -58,7 +58,7 @@ dst_scored <- score_dst(pbp, schedule) %>%
 # record-breaking performance this year shows up on the all-time boards.
 HISTORY <- if (file.exists("history.rds")) readRDS("history.rds") else NULL
 
-# ---- Leaderboard helpers ---------------------------------------------------
+# ---- award_list helpers ---------------------------------------------------
 
 POS_NAMES <- c(QB = "Quarterbacks", RB = "Running Backs", WR = "Wide Receivers",
                TE = "Tight Ends", K = "Kickers", P = "Punters",
@@ -89,7 +89,7 @@ top_totals <- function(df, n = 5, lowest = FALSE) {
     slice_head(n = n)
 }
 
-# One leaderboard row: [rank] [score] [first / LAST / meta] [headshot]
+# One award_list row: [rank] [score] [first / LAST / meta] [headshot]
 lb_row <- function(rank, name, headshot, pts, meta,
                    first = NA, last = NA, logo = FALSE) {
   nm <- if (!is.na(last)) c(coalesce(first, ""), last) else split_name(name)
@@ -117,11 +117,11 @@ lb_row <- function(rank, name, headshot, pts, meta,
 
 # df needs columns: name, headshot, pts, meta (already sorted).
 # Optional: first / last (name lines) and logo (TRUE for team logos).
-leaderboard <- function(df) {
+leaderboard <- function(df, start_rank = 1) {
   if (!nrow(df)) return(div(class = "lb-empty", "Nothing evil yet."))
   opt <- function(col, i, default) if (col %in% names(df)) df[[col]][i] else default
   div(class = "lb", lapply(seq_len(nrow(df)), function(i) {
-    lb_row(i, df$name[i], df$headshot[i], df$pts[i], df$meta[i],
+    lb_row(start_rank + i - 1, df$name[i], df$headshot[i], df$pts[i], df$meta[i],
            first = opt("first", i, NA), last = opt("last", i, NA),
            logo = isTRUE(opt("logo", i, FALSE)))
   }))
@@ -440,13 +440,15 @@ position_tab <- function(pos) {
   )
 }
 
-award_list <- function(d, ..., rows = leader_list) {
-  rest <- d[rank > 1]
+award_list <- function(df) {
+  if (!nrow(df)) return(leaderboard(df))
   tagList(
-    rows(d[rank == 1], ...),
-    if (nrow(rest)) tags$details(class = "more",
-                                 tags$summary(span(class = "when-closed", "Show top 5"), span(class = "when-open", "Hide top 5")),
-                                 rows(rest, ...)))
+    leaderboard(df[1, , drop = FALSE]),
+    if (nrow(df) > 1) tags$details(
+      class = "more",
+      tags$summary(span(class = "when-closed", "Show 2–5"),
+                   span(class = "when-open", "Hide 2–5")),
+      leaderboard(df[-1, , drop = FALSE], start_rank = 2)))
 }
 
 ui <- navbarPage(
@@ -547,14 +549,14 @@ server <- function(input, output, session) {
     top_games(filtered()) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 Week ", week)) %>%
-      leaderboard()
+      award_list()
   })
 
   output$total_all <- renderUI({
     top_totals(filtered()) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", games, " games")) %>%
-      leaderboard()
+      award_list()
   })
 
   output$play_all <- renderUI({
@@ -562,7 +564,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 Week ", as.integer(week),
                               " \u00b7 ", qtr_label(qtr))) %>%
-      leaderboard()
+      award_list()
   })
 
   output$quarter_all <- renderUI({
@@ -570,7 +572,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 Week ", as.integer(week),
                               " \u00b7 ", qtr_label(qtr))) %>%
-      leaderboard()
+      award_list()
   })
 
   # ---- Goody Two-Shoes: lowest season total ----
@@ -578,7 +580,7 @@ server <- function(input, output, session) {
     top_totals(filtered(), lowest = TRUE) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", games, " games")) %>%
-      leaderboard()
+      award_list()
   })
 
   # ---- History (all-time, 1999 onward + current season) ----
@@ -597,7 +599,7 @@ server <- function(input, output, session) {
     hist_board(HISTORY$games, scored) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", season, " Week ", week)) %>%
-      leaderboard()
+      award_list()
   })
 
   output$hist_seasons <- renderUI({
@@ -609,7 +611,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", season,
                               " \u00b7 ", games, " games")) %>%
-      leaderboard()
+      award_list()
   })
 
   output$hist_quarters <- renderUI({
@@ -618,7 +620,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", season, " Week ",
                               as.integer(week), " \u00b7 ", qtr_label(qtr))) %>%
-      leaderboard()
+      award_list()
   })
 
   output$hist_plays <- renderUI({
@@ -627,7 +629,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", season, " Week ",
                               as.integer(week), " \u00b7 ", qtr_label(qtr))) %>%
-      leaderboard()
+      award_list()
   })
 
   output$hist_careers <- renderUI({
@@ -644,7 +646,7 @@ server <- function(input, output, session) {
                               if_else(first_season == last_season, as.character(first_season),
                                       paste0(first_season, "\u2013", last_season)),
                               " \u00b7 ", games, " games")) %>%
-      leaderboard()
+      award_list()
   })
 
   # ---- D/ST (team logos instead of headshots) ----
@@ -653,7 +655,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 first = TEAM_LOC[team], last = paste(coalesce(TEAM_NICK[team], team), "D/ST"),
                 logo = TRUE, meta = paste0("vs ", opp, " \u00b7 Week ", week)) %>%
-      leaderboard()
+      award_list()
   })
 
   output$total_DST <- renderUI({
@@ -661,7 +663,7 @@ server <- function(input, output, session) {
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                 first = TEAM_LOC[team], last = paste(coalesce(TEAM_NICK[team], team), "D/ST"),
                 logo = TRUE, meta = paste0(games, " games")) %>%
-      leaderboard()
+      award_list()
   })
 
   # ---- By position ----
@@ -675,7 +677,7 @@ server <- function(input, output, session) {
           top_games() %>%
           transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                     meta = paste0(team, " \u00b7 Week ", week)) %>%
-          leaderboard()
+          award_list()
       })
 
       output[[paste0("total_", p)]] <- renderUI({
@@ -684,7 +686,7 @@ server <- function(input, output, session) {
           top_totals() %>%
           transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
                     meta = paste0(team, " \u00b7 ", games, " games")) %>%
-          leaderboard()
+          award_list()
       })
     })
   }

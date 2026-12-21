@@ -172,6 +172,24 @@ body {
   letter-spacing: 0.04em;
 }
 
+
+/* ---- Show / hide ranks 2-5 (<details class="more">) ---------------------- */
+.more > summary {
+  cursor: pointer;
+  list-style: none;
+  text-align: center;
+  padding: 4px 0 10px;
+  color: var(--eff-cream-dim);
+  font-family: var(--font-cond);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.more > summary::-webkit-details-marker { display: none; } /* Safari/Chrome */
+.more > summary:focus-visible { outline: 2px solid var(--eff-cream); outline-offset: 2px; }
+.more .when-open { display: none; }
+.more[open] .when-open { display: inline; }
+.more[open] .when-closed { display: none; }
+
 /* ---- Leaderboard rows ----------------------------------------------------- */
 
 .lb-row {
@@ -269,6 +287,8 @@ body {
   font-style: italic;
   padding: 20px 0;
 }
+
+
 
 /* ---- Position sub-tabs (pills) ------------------------------------------- */
 
