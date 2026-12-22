@@ -290,30 +290,126 @@ body {
 
 
 
-/* ---- Position sub-tabs (pills) ------------------------------------------- */
+/* ---- All-Evil Team (First / Second Team formation) ------------------------ */
 
-#pos_tabs {
+.ae-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+.ae-card { margin-top: 24px; }
+.ae-scroll { overflow-x: auto; padding-bottom: 6px; scrollbar-color: var(--eff-red-lo) transparent; }   /* scrolls sideways on narrow screens */
+.ae-formation {
+  display: grid;
+  grid-template-columns: repeat(9, 94px);
+  grid-template-rows: repeat(3, auto);
+  gap: 14px 4px;
   justify-content: center;
-  gap: 6px;
-  margin-top: 18px;
+  min-width: 886px;
+  padding: 18px 4px 14px;
+  /* faint yard lines */
+  background: repeating-linear-gradient(180deg, rgba(236,227,207,0.035) 0 2px, transparent 2px 56px);
+  position: relative;
 }
-#pos_tabs .nav-link {
+.ae-spec {
+  display: grid;
+  grid-template-columns: repeat(3, 98px);
+  gap: 6px 18px;
+  justify-content: center;
+  padding: 6px 0 4px;
+}
+.ae-spec-label {
+  margin-top: 8px;
+  padding-top: 12px;
+  text-align: center;
+  font-family: var(--font-cond);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+  border-top: 1px solid rgba(236,227,207,0.08);
+}
+.ae-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+  background: var(--noise), linear-gradient(180deg, #3d0709, var(--eff-red-deep));
+  box-shadow: 0 6px 14px rgba(0,0,0,0.55);
+}
+.ae-pos {
+  padding: 2px 4px;
   font-family: var(--font-cond);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--eff-cream-dim);
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(236,227,207,0.1);
-  border-radius: 0;
-  min-width: 56px;
-  text-align: center;
-}
-#pos_tabs .nav-link.active,
-#pos_tabs .nav-link:hover {
+  font-size: 12px;
+  letter-spacing: 0.1em;
   color: var(--eff-cream);
   background: linear-gradient(180deg, var(--eff-red-hi), var(--eff-red-lo));
-  border-color: transparent;
 }
+.ae-headshot { display: block; width: 92px; height: 66px; margin: 5px auto 0; }
+.ae-logo { filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6)); }
+.ae-name {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 4px 0;
+  line-height: 1.05;
+  text-transform: uppercase;
+  color: var(--eff-cream);
+}
+.ae-first { font-family: var(--font-cond); font-size: 10.5px; letter-spacing: 0.05em; }
+.ae-last {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ae-meta {
+  padding: 2px 4px 6px;
+  font-family: var(--font-cond);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--eff-cream-dim);
+}
+/* Empty spots (offensive line, or a position nobody filled) */
+.ae-vacant { background: rgba(255,255,255,0.025); box-shadow: none; border: 1px dashed rgba(236,227,207,0.12); }
+.ae-vacant .ae-pos { background: rgba(236,227,207,0.07); color: var(--eff-cream-dim); }
+.ae-blank { height: 71px; }
+.ae-vacant .ae-meta { padding-top: 24px; }
+
+/* ---- Season dropdown (Award Race, All-Evil Team, Player of the Week) -- */
+
+.season-picker {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin: 22px auto 0;
+}
+.season-picker label {
+  margin: 0;
+  font-family: var(--font-cond);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+}
+.season-picker .form-group { margin: 0; }
+.season-picker select {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: var(--eff-cream);
+  background-color: var(--eff-red-lo);
+  border: 1px solid rgba(236,227,207,0.15);
+  border-radius: 0;
+  padding: 6px 34px 6px 14px;
+  cursor: pointer;
+}
+.season-picker select:focus {
+  border-color: var(--eff-cream-dim);
+  box-shadow: none;
+  outline: none;
+}
+.season-picker select option { background: #1a0405; color: var(--eff-cream); }
 
 /* ---- Player of the Week ------------------------------------------------- */
 
@@ -651,3 +747,201 @@ body {
 .scroll-hint .hint-open { display: none; }
 .scroll.open + .scroll-hint .hint-open   { display: inline; }
 .scroll.open + .scroll-hint .hint-closed { display: none; }
+
+/* Red line of scrimmage, between the front row and the backfield */
+.ae-formation::before {
+  content: "";
+  grid-column: 1 / -1;
+  grid-row: 1;
+  align-self: end;
+  height: 2px;
+  transform: translateY(8px);
+  background: rgba(142,27,31,0.7);
+}
+
+.ae-pickers label:not(:first-child) { margin-left: 18px; }
+
+/* Win counts (Accolades) need less room than point totals */
+.lb-score-whole { min-width: 48px; }
+
+/* ---- Hall of Fame -------------------------------------------------------- */
+.hof-group {
+  margin: 22px 0 10px;
+  padding-top: 14px;
+  text-align: center;
+  font-family: var(--font-cond);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+  border-top: 1px solid rgba(236,227,207,0.08);
+}
+.hof-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 118px);
+  gap: 14px 10px;
+  justify-content: center;
+}
+.hof-tile .ae-pos { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hof-meta2 { padding-top: 0; color: var(--eff-cream); }
+
+/* Eight tabs: tighten the navbar so it stays on one line on a ~1000px window */
+.navbar .nav-link { padding-left: 0.3rem; padding-right: 0.3rem; letter-spacing: 0.02em; font-size: 0.78rem; }
+.nav-brand { font-size: 1.05rem; }
+
+/* ---- Players page --------------------------------------------------------- */
+.pl-search { margin-bottom: 4px; }
+.pl-search .selectize-control { min-width: 340px; }
+.pl-search .selectize-input,
+.pl-search .selectize-input input {
+  font-family: var(--font-cond);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: var(--eff-cream);
+}
+.pl-search .selectize-input {
+  background: var(--eff-red-lo);
+  border: 1px solid rgba(236,227,207,0.15);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 12px;
+}
+.pl-search .selectize-input.focus { border-color: var(--eff-cream-dim); box-shadow: none; }
+.pl-search .selectize-input input::placeholder { color: var(--eff-cream-dim); }
+.pl-search .selectize-dropdown {
+  background: #1a0405;
+  border: 1px solid rgba(236,227,207,0.15);
+  border-radius: 0;
+  color: var(--eff-cream);
+  font-family: var(--font-cond);
+  font-size: 15px;
+}
+.pl-search .selectize-dropdown .active { background: var(--eff-red-lo); color: var(--eff-cream); }
+.pl-search .selectize-dropdown .option { padding: 6px 12px; }
+
+.pl-card { margin-top: 20px; }
+.pl-head { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.pl-headshot { flex: 0 0 150px; width: 150px; height: 110px; object-fit: cover; object-position: center top; }
+.pl-id { min-width: 220px; }
+.pl-name .lb-first { font-size: 16px; }
+.pl-name .lb-last { font-size: 40px; white-space: normal; line-height: 1; }
+.pl-sub {
+  margin-top: 6px;
+  font-family: var(--font-cond);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--eff-cream-dim);
+}
+.pl-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 10px;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--eff-cream);
+  background: linear-gradient(180deg, var(--eff-red-hi), var(--eff-red-lo));
+}
+.pl-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+.pl-stat {
+  text-align: center;
+  padding: 12px 6px;
+  background: var(--noise), linear-gradient(180deg, #3d0709, var(--eff-red-deep));
+}
+.pl-stat-value { font-family: var(--font-cond); font-weight: 600; font-size: 28px; color: var(--eff-cream); line-height: 1.1; }
+.pl-stat-label { font-family: var(--font-cond); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--eff-cream-dim); margin-top: 2px; }
+.pl-stat-sub   { font-family: var(--font-cond); font-size: 11px; color: var(--eff-cream-dim); }
+
+.pl-awards { max-width: 760px; margin: 0 auto; }
+.pl-award {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(236,227,207,0.06);
+  font-family: var(--font-cond);
+}
+.pl-award-name { font-size: 16px; color: var(--eff-cream); }
+.pl-award-n { color: #e0474c; font-weight: 600; }
+.pl-award-years { font-size: 13px; letter-spacing: 0.04em; color: var(--eff-cream-dim); text-align: right; }
+
+.pl-table { width: 100%; max-width: 860px; margin: 0 auto; border-collapse: collapse; font-family: var(--font-cond); color: var(--eff-cream); }
+.pl-table th {
+  padding: 6px 10px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--eff-cream);
+  background: linear-gradient(90deg, var(--eff-red-hi), var(--eff-red-deep));
+}
+.pl-table td { padding: 6px 10px; font-size: 15px; border-bottom: 1px solid rgba(236,227,207,0.06); }
+.pl-table td.pl-honors { font-size: 13px; color: var(--eff-cream-dim); }
+.pl-table tbody tr:hover { background: rgba(142,27,31,0.12); }
+@media (max-width: 600px) { .pl-table th:nth-child(5), .pl-table td:nth-child(5) { display: none; } }
+
+.pl-search .selectize-dropdown-content { scrollbar-color: var(--eff-red-lo) #1a0405; }
+
+/* ---- Gold: all-time records and Hall of Famers --------------------------- */
+:root { --eff-gold: #d4af37; --eff-gold-hi: #f1d675; --eff-gold-lo: #8f6f12; }
+
+.lb-row.is-record .lb-rank,
+.potw-row.is-record .potw-week {
+  background: linear-gradient(180deg, var(--eff-gold-hi), var(--eff-gold-lo));
+  color: #1a0d00;
+}
+.lb-row.is-record .lb-score { color: var(--eff-gold-hi); text-shadow: 0 0 10px rgba(212, 175, 55, 0.35); }
+.potw-row.is-record .lb-last { color: var(--eff-gold-hi); }
+.pl-stat.is-record { box-shadow: inset 0 0 0 1px var(--eff-gold); }
+.pl-stat.is-record .pl-stat-value { color: var(--eff-gold-hi); }
+.pl-record-tag { color: var(--eff-gold); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.pl-table td.is-record { color: var(--eff-gold-hi); font-weight: 700; }
+
+/* Gold HOF badge next to a Hall of Famer's name */
+.hof-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  vertical-align: 1px;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  line-height: 15px;
+  white-space: nowrap;
+  color: #1a0d00;
+  background: linear-gradient(180deg, var(--eff-gold-hi), var(--eff-gold));
+  border-radius: 2px;
+}
+
+/* Player names and headshots link to the Players page */
+.pl-link { display: contents; color: inherit; text-decoration: none; cursor: pointer; }
+.pl-link:hover .lb-last, .pl-link:hover .ae-last, .potw-banner-name .pl-link:hover { text-decoration: underline; }
+.pl-link:hover img { filter: brightness(1.12); }
+
+/* Hall of Famers: the status badge on their player page is gold (On Track stays red) */
+.pl-badge.is-hof {
+  color: #1a0d00;
+  background: linear-gradient(180deg, var(--eff-gold-hi), var(--eff-gold));
+}
+
+/* Red "Non-QB Club" badge, next to (or in place of) the gold HOF one */
+.club-badge {
+  color: var(--eff-cream);
+  background: linear-gradient(180deg, #b3222a, var(--eff-red-lo));
+}
+
+/* Hall of Fame inductees: gold plaques instead of red */
+.hof-tile.hof-gold { background: var(--noise), linear-gradient(180deg, #ecd27a, #b08a1e); }
+.hof-tile.hof-gold .ae-pos { color: var(--eff-gold-hi); background: linear-gradient(180deg, #3a2a05, #1c1402); }
+.hof-tile.hof-gold .ae-first, .hof-tile.hof-gold .ae-last,
+.hof-tile.hof-gold .ae-meta, .hof-tile.hof-gold .hof-meta2 { color: #1a0d00; }
