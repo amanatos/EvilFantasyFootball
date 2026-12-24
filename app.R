@@ -1534,7 +1534,7 @@ ui <- navbarPage(
           span(class = "brand-year", SEASON),
           span(class = "brand-text", "Evil Fantasy Football")),
       # Hero logo: meatball-sub football (efb.png with the white background removed)
-      if (file.exists("www/efb_logo.png")) img(class = "hero-logo", src = "efb_logo.png",
+      if (file.exists("www/eff.png")) img(class = "hero-logo", src = "eff.png",
                                                alt = "Evil Fantasy Football logo"),
       div(class = "hero-tagline", "May the worst team win."),
       div(class = "hero-controls",
