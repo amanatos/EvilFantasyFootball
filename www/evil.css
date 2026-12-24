@@ -104,11 +104,11 @@ body {
   text-align: center;
   padding: 36px 20px 10px;
 }
-.hero-helmet {
+.hero-logo {
   display: block;
   margin: 18px auto 0;
-  max-width: 210px;
-  width: 40%;
+  max-width: 320px;
+  width: 60%;
   filter: drop-shadow(0 12px 24px rgba(0,0,0,0.8));
 }
 .hero-tagline {
@@ -945,3 +945,37 @@ body {
 .hof-tile.hof-gold .ae-pos { color: var(--eff-gold-hi); background: linear-gradient(180deg, #3a2a05, #1c1402); }
 .hof-tile.hof-gold .ae-first, .hof-tile.hof-gold .ae-last,
 .hof-tile.hof-gold .ae-meta, .hof-tile.hof-gold .hof-meta2 { color: #1a0d00; }
+
+/* ---- Teams page ------------------------------------------------------------ */
+.tm-pickers { flex-wrap: wrap; row-gap: 10px; }
+.tm-pickers .selectize-control { min-width: 0; }
+.tm-pickers label:not(:first-child) { margin-left: 18px; }
+.tm-season { display: flex; align-items: center; gap: 10px; }
+.tm-season[style*="display: none"] { display: none !important; }
+.tm-logo { object-fit: contain; object-position: center; padding: 6px; }
+.tm-scroll { overflow-x: auto; }
+.tm-table { max-width: 980px; }
+.tm-table th, .tm-table td { white-space: nowrap; }
+.tm-table .tm-num { text-align: right; font-variant-numeric: tabular-nums; }
+.tm-table .tm-dim { color: var(--eff-cream-dim); opacity: 0.5; }
+.tm-table .tm-total { font-weight: 700; color: #e0474c; }
+.tm-table tr.tm-dst td { border-top: 1px solid rgba(236,227,207,0.18); }
+.tm-table tfoot td {
+  padding: 8px 10px;
+  font-size: 15px;
+  font-weight: 700;
+  border-top: 2px solid var(--eff-red-hi);
+}
+@media (max-width: 600px) { .tm-table th:nth-child(5), .tm-table td:nth-child(5) { display: table-cell; } }
+.tm-records { margin-top: 20px; }
+
+/* Team logo next to each franchise's all-time evil points leader */
+.fr-badge {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-left: 5px;
+  vertical-align: -4px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7));
+}

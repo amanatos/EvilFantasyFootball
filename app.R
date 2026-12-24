@@ -7,10 +7,54 @@ SEASON <- 2026
 source("scoring.R")   # POSITIONS, the scoring formula and play-by-play weights
 
 # ---- Data ------------------------------------------------------------------
+# The current season is downloaded live (box scores, schedule and the full
+# play-by-play), which is the slowest part of starting the app. The scored
+# results are saved to cache/live.rds and reused for LIVE_TTL_HOURS, so a
+# restart within that window skips the downloads. If a download fails, the last
+# saved copy is used instead. Delete the cache folder to force a fresh download.
 
-stats    <- load_player_stats(seasons = SEASON) %>% prep_stats()
-schedule <- load_schedules(seasons = SEASON)
-scored   <- score_games(stats, schedule)
+LIVE_TTL_HOURS <- 6
+CACHE_DIR      <- "cache"
+LIVE_FILE      <- file.path(CACHE_DIR, "live.rds")
+dir.create(CACHE_DIR, showWarnings = FALSE)
+
+read_cache  <- function(f) if (file.exists(f)) tryCatch(readRDS(f), error = function(e) NULL)
+# Write to a temp file first so a half-written cache is never read
+write_cache <- function(x, f) {
+  tmp <- paste0(f, ".tmp")
+  ok <- tryCatch({ saveRDS(x, tmp); file.rename(tmp, f) }, error = function(e) FALSE)
+  if (!isTRUE(ok)) unlink(tmp)
+}
+
+SCORING_HASH <- unname(tools::md5sum("scoring.R"))   # a scoring change invalidates the cache
+live <- read_cache(LIVE_FILE)
+live_ok <- identical(live$season, SEASON) && identical(live$scoring, SCORING_HASH)
+live_age <- if (live_ok) difftime(Sys.time(), live$built, units = "hours") else Inf
+if (!live_ok || live_age >= LIVE_TTL_HOURS) {
+  fresh <- tryCatch({
+    stats    <- load_player_stats(seasons = SEASON) %>% prep_stats()
+    schedule <- load_schedules(seasons = SEASON)
+    pbp      <- load_pbp_season(SEASON)
+    list(season = SEASON, scoring = SCORING_HASH, built = Sys.time(),
+         scored = score_games(stats, schedule), schedule = schedule,
+         play_parts = score_plays(pbp, stats, SEASON),
+         dst = score_dst(pbp, schedule),
+         teams = load_teams(current = TRUE))
+  }, error = function(e) {
+    if (!identical(live$season, SEASON)) stop(e)
+    warning("Live download failed, using the saved copy from ", format(live$built), ": ",
+            conditionMessage(e))
+    NULL
+  })
+  if (!is.null(fresh)) {
+    live <- fresh
+    write_cache(live, LIVE_FILE)
+  }
+  rm(fresh)
+}
+
+schedule <- live$schedule
+scored   <- live$scored
 
 # A regular-season week counts as finished only when every game in it is final,
 # so Player of the Week isn't crowned after the Thursday game.
@@ -45,14 +89,13 @@ current_potw <- potw %>% slice_max(week, n = 1, with_ties = FALSE)
 
 # ---- Plays and quarters (play-by-play) --------------------------------------
 
-pbp            <- load_pbp_season(SEASON)
-play_parts     <- score_plays(pbp, stats, SEASON)
+play_parts     <- live$play_parts
 play_scores    <- play_parts$plays
 quarter_scores <- play_parts$quarters
 
 # ---- Team Defense / Special Teams -------------------------------------------
 
-TEAMS <- load_teams(current = TRUE) %>%
+TEAMS <- live$teams %>%
   transmute(team = team_abbr, team_name, team_nick, team_logo_espn,
             team_location = str_remove(team_name, paste0(" ", team_nick, "$")))
 
@@ -74,7 +117,7 @@ dress_dst <- function(df) {
     mutate(player_display_name = coalesce(team_name, team),
            headshot_url = team_logo_espn)
 }
-dst_scored <- dress_dst(score_dst(pbp, schedule))
+dst_scored <- dress_dst(live$dst)
 
 CURRENT$plays    <- play_scores
 CURRENT$quarters <- quarter_scores
@@ -99,6 +142,33 @@ load_season <- function(yr) {
     .season_cache[[key]] <- b
   }
   .season_cache[[key]]
+}
+
+# ---- Saved results from past seasons ------------------------------------------
+# Awards, Player of the Week winners and the other per-season summaries of past
+# seasons never change, so they are computed once and saved to
+# cache/derived.rds. The saved copy is thrown out automatically whenever
+# app.R, scoring.R or any season_data file changes.
+DERIVED_FILE <- file.path(CACHE_DIR, "derived.rds")
+.fingerprint <- paste(tools::md5sum(c("app.R", "scoring.R",
+                                      list.files("season_data", full.names = TRUE))),
+                      collapse = "")
+.derived <- read_cache(DERIVED_FILE)
+if (!identical(.derived$fingerprint, .fingerprint)) .derived <- list(fingerprint = .fingerprint, parts = list())
+.derived_dirty <- FALSE
+
+# fn(season bundle) for every season, stacked. Past seasons come from the saved
+# copy when there is one; the current season is always computed fresh.
+per_season <- function(name, fn) {
+  bind_rows(lapply(ACC_SEASONS, function(y) {
+    if (y == SEASON) return(fn(load_season(y)))
+    key <- paste(name, y)
+    if (!key %in% names(.derived$parts)) {
+      .derived$parts[key] <<- list(fn(load_season(y)))
+      .derived_dirty <<- TRUE
+    }
+    .derived$parts[[key]]
+  }))
 }
 
 # ---- History (1999 onward) ---------------------------------------------------
@@ -132,7 +202,18 @@ hof_badge <- function(pid) {
   tagList(
     if (pid %in% HOF_IDS) span(class = "hof-badge", "\u2605 HOF"),
     # Red badge: a non-quarterback who has won Player of the Week
-    if (pid %in% NONQB_IDS) span(class = "hof-badge club-badge", "NON-QB CLUB"))
+    if (pid %in% NONQB_IDS) span(class = "hof-badge club-badge", "NON-QB CLUB"),
+    fr_logos(pid))
+}
+# Team logo for each franchise whose all-time evil points leader this player is
+# (FR_LEADERS is filled in by the Teams section)
+fr_logos <- function(pid) {
+  if (!has_pid(pid)) return(NULL)
+  lapply(FR_LEADERS$franchise[FR_LEADERS$player_id == pid], function(fr) {
+    nm <- TEAMS$team_name[match(fr, TEAMS$team)]
+    img(class = "fr-badge", src = team_logo(fr), alt = fr,
+        title = paste0(nm, " all-time evil points leader"))
+  })
 }
 # TRUE where x ties the record value (ties count; NA-safe)
 is_rec <- function(x, rec) !is.na(x) & is.finite(rec) & abs(x - rec) < 1e-6
@@ -173,7 +254,7 @@ lb_row <- function(rank, name, headshot, pts, meta,
         img(class = paste("lb-headshot", if (logo) "lb-logo"), src = headshot, alt = name,
             width = 94, height = 68,
             style = if (logo) "width:94px;height:68px;object-fit:contain;padding:6px;"
-                    else "width:94px;height:68px;object-fit:cover;object-position:center top;")
+            else "width:94px;height:68px;object-fit:cover;object-position:center top;")
       } else {
         div(class = "lb-headshot lb-headshot-empty")
       }
@@ -531,14 +612,14 @@ build_all_evil <- function(scored_df, dst_df) {
   players <- top_totals(scored_df, n = nrow(scored_df))   # sorted, most evil first
   defense <- top_totals(dst_df,    n = nrow(dst_df))
   used <- character()
-
+  
   # Best `n` players at `pos` who aren't already on a team (NULL slots if there aren't enough)
   take <- function(pool, pos, n = 1) {
     r <- pool %>% filter(position %in% pos, !player_id %in% used) %>% slice_head(n = n)
     used <<- c(used, r$player_id)
     lapply(seq_len(n), function(i) if (i <= nrow(r)) r[i, ] else NULL)
   }
-
+  
   make_team <- function() {
     qb <- take(players, "QB")[[1]]; rb <- take(players, "RB")[[1]]
     wr <- take(players, "WR", 2);   te <- take(players, "TE")[[1]]
@@ -633,12 +714,12 @@ season_accolades <- function(b, post) {
   }
   one <- function(df, award) keep(slice_head(df, n = 1), award)
   sc  <- rg(b$scored)
-
+  
   team <- build_all_evil(sc, rg(b$dst))
   picks <- bind_rows(lapply(c("first", "second"), function(tier) {
     bind_rows(lapply(team[[tier]], function(r) if (!is.null(r)) mutate(r, tier = tier)))
   }))
-
+  
   bind_rows(
     keep(potw_for(b), "potw"),
     one(arrange(sc, desc(evil_pts)),                   "performance"),
@@ -654,8 +735,10 @@ season_accolades <- function(b, post) {
 # Computed once at startup, with and without playoff games
 ACC_SEASONS <- sort(c(PAST_SEASONS, SEASON))
 ACCOLADES <- lapply(c(reg = FALSE, post = TRUE), function(post) {
-  bind_rows(lapply(ACC_SEASONS, function(yr) season_accolades(load_season(yr), post)))
+  per_season(paste0("accolades_", post), function(b) season_accolades(b, post))
 })
+# Every season's Player of the Week winners (regular season, finished weeks)
+ALL_POTW <- per_season("potw", potw_for)
 
 # Top 5 players by number of wins of one award, as award_list rows
 accolade_board <- function(acc, key, lowest = FALSE) {
@@ -694,15 +777,15 @@ accolade_board <- function(acc, key, lowest = FALSE) {
 # ---- Playoff games and the Non-QB Club -------------------------------------------
 # Every playoff game, tagged with its round. Each season has up to four playoff
 # weeks, in order: Wild Card, Divisional, Conference Championship, Super Bowl.
-PLAYOFF_GAMES <- bind_rows(lapply(ACC_SEASONS, function(y) {
-  s <- load_season(y)$scored %>% filter(season_type == "POST")
+PLAYOFF_GAMES <- per_season("playoffs", function(b) {
+  s <- b$scored %>% filter(season_type == "POST")
   if (!nrow(s)) return(NULL)
   wk <- sort(unique(s$week))
   mutate(s, round = c("Wild Card", "Divisional", "Conference Championship", "Super Bowl")[match(week, wk)])
-}))
+})
 
 # Non-quarterbacks who have won Player of the Week (regular season, finished weeks)
-NONQB_WINS <- bind_rows(lapply(ACC_SEASONS, function(y) potw_for(load_season(y)))) %>%
+NONQB_WINS <- ALL_POTW %>%
   filter(position != "QB") %>% arrange(season, week)
 NONQB_IDS <- unique(NONQB_WINS$player_id)
 
@@ -763,11 +846,11 @@ hof_blurb <- function() {
 }
 
 # One row per player: last/first season played and name, position and headshot
-PLAYER_INDEX <- bind_rows(lapply(ACC_SEASONS, function(y) {
-  load_season(y)$scored %>%
+PLAYER_INDEX <- per_season("index", function(b) {
+  b$scored %>%
     distinct(player_id, player_display_name, position, team, headshot_url) %>%
-    mutate(season = y)
-})) %>%
+    mutate(season = b$season)
+}) %>%
   arrange(season) %>%
   group_by(player_id) %>%
   summarise(player_display_name = last(player_display_name), position = last(position),
@@ -802,7 +885,7 @@ hof_tile <- function(name, headshot, chip, line1, line2 = "", pid = NA_character
       div(class = "ae-pos", chip),
       pl_link(pid, headshot_img(headshot, name, "ae-headshot", 92, 66)),
       div(class = "ae-name",
-          pl_link(pid, span(class = "ae-first", nm[1]), span(class = "ae-last", nm[2]))),
+          pl_link(pid, span(class = "ae-first", nm[1], fr_logos(pid)), span(class = "ae-last", nm[2]))),
       div(class = "ae-meta", line1),
       if (nzchar(line2)) div(class = "ae-meta hof-meta2", line2))
 }
@@ -867,7 +950,7 @@ hof_finalists <- function() {
     filter(last_played <= SEASON - HOF_YEARS_OUT, !player_id %in% gone) %>%
     left_join(awards, by = "player_id") %>% left_join(team, by = "player_id") %>%
     mutate(across(c(awards, award_pts, team_pts, team_evil), ~ replace_na(.x, 0)))
-
+  
   most_awards <- pool %>% arrange(desc(awards), desc(award_pts)) %>% slice_head(n = 4) %>%
     mutate(how = "MOST AWARDS", note = paste(awards, "awards"))
   by_position <- bind_rows(lapply(POSITIONS, function(p) {
@@ -881,7 +964,7 @@ hall_of_fame_page <- function() {
   by_score <- HOF_LISTS$by_score
   on_track <- HOF_LISTS$on_track
   fans     <- HOF_LISTS$fans
-
+  
   # Everyone in the Hall in one list, newest class first. Auto-bids are inducted
   # in the year they retired (their last season played).
   members <- bind_rows(
@@ -897,12 +980,12 @@ hall_of_fame_page <- function() {
                                      order = 0, line1 = league)
   ) %>%
     arrange(desc(year), desc(order))
-
+  
   member_tiles <- lapply(seq_len(nrow(members)), function(i) {
     r <- members[i, ]
     hof_tile(r$name, r$headshot, r$how, r$line1, paste("Inducted", r$year), pid = r$pid, gold = TRUE)
   })
-
+  
   hof_head <- function(title) {
     div(class = "award-head",
         div(class = "brand-lockup brand-sm",
@@ -910,7 +993,7 @@ hall_of_fame_page <- function() {
             span(class = "brand-text", "Evil Fantasy Football")),
         div(class = "award-name potw-title", title))
   }
-
+  
   div(class = "ae-wrap",
       div(class = "award-card ae-card",
           hof_head("Hall of Fame"),
@@ -953,11 +1036,11 @@ hall_of_fame_page <- function() {
 # ACCOLADES), summarised once at startup so a profile is a quick lookup.
 
 # One row per player, season and season type
-PLAYER_SEASONS <- bind_rows(lapply(ACC_SEASONS, function(y) {
-  load_season(y)$scored %>%
+PLAYER_SEASONS <- per_season("player_seasons", function(b) {
+  b$scored %>%
     group_by(player_id, season, season_type) %>%
     summarise(team = last(team), games = n(), pts = sum(evil_pts), .groups = "drop")
-}))
+})
 
 # Each player's single most evil game and least evil game (regular season only,
 # and with playoffs)
@@ -965,10 +1048,11 @@ PLAYER_GAMES <- local({
   g <- bind_rows(lapply(ACC_SEASONS, function(y) {
     load_season(y)$scored %>% select(player_id, season, week, season_type, team, evil_pts)
   }))
-  best <- function(df) df %>% group_by(player_id) %>%
-    slice_max(evil_pts, n = 1, with_ties = FALSE) %>% ungroup()
-  worst <- function(df) df %>% group_by(player_id) %>%
-    slice_min(evil_pts, n = 1, with_ties = FALSE) %>% ungroup()
+  # Sort once and keep each player's first row (much faster than grouped slice_max)
+  best  <- function(df) df %>% filter(!is.na(evil_pts)) %>% arrange(desc(evil_pts)) %>%
+    distinct(player_id, .keep_all = TRUE)
+  worst <- function(df) df %>% filter(!is.na(evil_pts)) %>% arrange(evil_pts) %>%
+    distinct(player_id, .keep_all = TRUE)
   reg <- filter(g, season_type == "REG")
   list(best  = list(reg = best(reg),  post = best(g)),
        worst = list(reg = worst(reg), post = worst(g)))
@@ -1046,7 +1130,7 @@ stat_box <- function(label, value, sub = NULL, record = FALSE) {
 player_profile <- function(pid, post, acc) {
   info <- PLAYER_INDEX[PLAYER_INDEX$player_id == pid, ]
   if (!nrow(info)) return(div(class = "lb-empty", "Player not found."))
-
+  
   seasons <- PLAYER_SEASONS %>%
     filter(player_id == pid, post | season_type == "REG") %>%
     group_by(season) %>%
@@ -1055,23 +1139,23 @@ player_profile <- function(pid, post, acc) {
   best  <- (if (post) PLAYER_BEST$post  else PLAYER_BEST$reg)  %>% filter(player_id == pid)
   worst <- (if (post) PLAYER_WORST$post else PLAYER_WORST$reg) %>% filter(player_id == pid)
   rec   <- if (post) REC$post else REC$reg
-
+  
   # Awards and All-Evil selections, one "kind" per row
   mine <- acc %>% filter(player_id == pid, award != "all_evil_dst") %>%
     mutate(kind = if_else(award == "all_evil", tier, award))
   kinds <- intersect(names(AWARD_LABELS), mine$kind)
   n_teams  <- sum(mine$award == "all_evil")
-
+  
   by_season <- mine %>% group_by(season) %>%
     summarise(txt = paste(vapply(unique(kind), function(k) {
       n <- sum(kind == k); paste0(AWARD_SHORT[[k]], if (n > 1) paste0(" \u00d7", n))
     }, character(1)), collapse = ", "), .groups = "drop")
   seasons <- left_join(seasons, by_season, by = "season")
-
+  
   total_pts <- sum(seasons$pts); total_games <- sum(seasons$games)
   status <- hof_status_for(pid, info$player_display_name)
   nm <- split_name(info$player_display_name)
-
+  
   div(class = "award-card ae-card pl-card",
       div(class = "pl-head",
           headshot_img(info$headshot_url, info$player_display_name, "pl-headshot", 150, 110),
@@ -1131,6 +1215,278 @@ players_page <- function() {
       uiOutput("player_profile"))
 }
 
+# ---- Teams: a team's season, and franchise records ---------------------------------
+# Everything is credited to the team a player was on in that game, so a player's
+# franchise totals only count the games he played for that franchise. Teams that
+# moved keep one franchise (St. Louis Rams -> LA, San Diego -> LAC, Oakland -> LV).
+
+MOVED <- c(STL = "LA", SD = "LAC", OAK = "LV")
+franchise_of <- function(team) coalesce(unname(MOVED[team]), team)
+
+# Evil points by category (see score_games() in scoring.R)
+CAT_COLS <- c(pass_pts = "Passing", rush_pts = "Rushing", rec_pts = "Receiving",
+              misc_pts = "Misc.", st_pts = "Special Teams")
+
+# Every game, D/ST game, play and quarter of every season, tagged with its franchise
+fr_bind <- function(part, cols) {
+  df <- bind_rows(lapply(ACC_SEASONS, function(y) {
+    d <- load_season(y)[[part]]
+    if (is.null(d) || !nrow(d)) return(NULL)
+    d %>% mutate(season = y) %>% select(any_of(cols))
+  }))
+  for (col in setdiff(cols, names(df))) df[[col]] <- NA
+  mutate(df, franchise = franchise_of(team))
+}
+BASE_COLS   <- c("season", "week", "season_type", "player_id", "player_display_name",
+                 "position", "team", "headshot_url", "evil_pts")
+FR_GAMES    <- fr_bind("scored",   c(BASE_COLS, names(CAT_COLS)))
+FR_DST      <- fr_bind("dst",      c("season", "week", "season_type", "team", "opp", "evil_pts"))
+FR_PLAYS    <- fr_bind("plays",    c(BASE_COLS, "qtr"))
+FR_QUARTERS <- fr_bind("quarters", c(BASE_COLS, "qtr"))
+
+# Seasons whose files predate the Teams page: no category breakdown, and only
+# the league's top plays and quarters were kept (run build_seasons.R to fix)
+OLD_FORMAT <- ACC_SEASONS[vapply(ACC_SEASONS, function(y) {
+  y != SEASON && !isTRUE(load_season(y)$format >= 2)
+}, logical(1))]
+
+# Player of the Week winners of every season (regular season only)
+# Each franchise's all-time evil points leader (regular season, only games played
+# for that franchise). They get the team's logo next to their name across the site.
+FR_LEADERS <- FR_GAMES %>%
+  filter(season_type == "REG", !is.na(franchise), !is.na(evil_pts)) %>%
+  group_by(franchise, player_id) %>%
+  summarise(pts = sum(evil_pts), .groups = "drop") %>%
+  group_by(franchise) %>%
+  slice_max(pts, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+ALL_POTW <- ALL_POTW %>% mutate(franchise = franchise_of(team))
+
+# Team dropdown: the 32 franchises, by full name
+TEAM_CHOICES <- TEAMS %>%
+  filter(!team %in% names(MOVED)) %>%
+  arrange(team_name) %>%
+  { setNames(.$team, .$team_name) }
+
+# A team's name in a given season ("St. Louis Rams" in 2010, "Los Angeles Rams" now)
+team_name_in <- function(fr, yr) {
+  code <- unique(FR_DST$team[FR_DST$franchise == fr & FR_DST$season == yr])
+  code <- if (length(code)) code[1] else fr
+  coalesce(TEAMS$team_name[match(code, TEAMS$team)], fr)
+}
+team_logo <- function(fr) TEAMS$team_logo_espn[match(fr, TEAMS$team)]
+
+# Seasons a franchise has data for, newest first
+team_seasons <- function(fr) {
+  sort(unique(c(FR_GAMES$season[FR_GAMES$franchise == fr],
+                FR_DST$season[FR_DST$franchise == fr])), decreasing = TRUE)
+}
+
+team_head <- function(fr, title, sub) {
+  div(class = "pl-head",
+      img(class = "pl-headshot tm-logo", src = team_logo(fr), alt = title),
+      div(class = "pl-id",
+          div(class = "lb-name pl-name", span(class = "lb-last", title)),
+          div(class = "pl-sub", sub)))
+}
+
+# One team's season: every player's evil points by category, plus the D/ST
+team_season_card <- function(fr, yr, post) {
+  keep <- function(df) filter(df, franchise == fr, season == yr, post | season_type == "REG")
+  players <- keep(FR_GAMES) %>%
+    arrange(week) %>%
+    group_by(player_id) %>%
+    summarise(player_display_name = last(player_display_name), position = last(position),
+              games = n(), across(all_of(names(CAT_COLS)), ~ sum(.x)),
+              evil_pts = sum(evil_pts), .groups = "drop") %>%
+    arrange(desc(evil_pts))
+  dst <- keep(FR_DST)
+  dst_pts <- sum(dst$evil_pts)
+  has_cats <- !anyNA(players[names(CAT_COLS)])
+  name <- team_name_in(fr, yr)
+  
+  if (!nrow(players) && !nrow(dst)) {
+    return(div(class = "award-card ae-card pl-card",
+               div(class = "lb-empty", paste0("No ", yr, " games for the ", name, " yet."))))
+  }
+  
+  num <- function(x) tags$td(class = "tm-num", fmt_pts(x))
+  dash <- tags$td(class = "tm-num tm-dim", "—")
+  cat_cells <- function(r) {
+    if (has_cats) lapply(names(CAT_COLS), function(col) num(r[[col]]))
+    else lapply(CAT_COLS, function(x) dash)
+  }
+  top <- if (nrow(players)) players[1, ] else NULL
+  
+  div(class = "award-card ae-card pl-card",
+      team_head(fr, name, paste0(yr, if (post) " · with playoffs" else " · regular season")),
+      div(class = "pl-stats",
+          stat_box("Team evil pts", fmt_pts(sum(players$evil_pts) + dst_pts)),
+          stat_box("Player evil pts", fmt_pts(sum(players$evil_pts))),
+          stat_box("D/ST evil pts", if (nrow(dst)) fmt_pts(dst_pts) else "—",
+                   if (nrow(dst)) paste(nrow(dst), "games")),
+          stat_box("Most evil player", if (is.null(top)) "—" else fmt_pts(top$evil_pts),
+                   if (!is.null(top)) top$player_display_name)),
+      div(class = "hof-group", "Evil Points by Player"),
+      div(class = "tm-scroll",
+          tags$table(class = "pl-table tm-table",
+                     tags$thead(tags$tr(
+                       tags$th("Player"), tags$th("Pos"), tags$th(class = "tm-num", "G"),
+                       lapply(c(CAT_COLS, "Defense"), function(x) tags$th(class = "tm-num", x)),
+                       tags$th(class = "tm-num", "Total"))),
+                     tags$tbody(
+                       lapply(seq_len(nrow(players)), function(i) {
+                         r <- players[i, ]
+                         tags$tr(tags$td(pl_link(r$player_id, r$player_display_name), hof_badge(r$player_id)),
+                                 tags$td(r$position), tags$td(class = "tm-num", r$games),
+                                 cat_cells(r), dash,
+                                 tags$td(class = "tm-num tm-total", fmt_pts(r$evil_pts)))
+                       }),
+                       if (nrow(dst)) tags$tr(class = "tm-dst",
+                                              tags$td(paste(coalesce(TEAM_NICK[[fr]], fr), "D/ST")),
+                                              tags$td("D/ST"), tags$td(class = "tm-num", nrow(dst)),
+                                              lapply(CAT_COLS, function(x) dash), num(dst_pts),
+                                              tags$td(class = "tm-num tm-total", fmt_pts(dst_pts)))),
+                     tags$tfoot(tags$tr(
+                       tags$td("Team total"), tags$td(""), tags$td(""),
+                       if (has_cats) lapply(names(CAT_COLS), function(col) num(sum(players[[col]])))
+                       else lapply(CAT_COLS, function(x) dash),
+                       num(dst_pts),
+                       tags$td(class = "tm-num tm-total", fmt_pts(sum(players$evil_pts) + dst_pts)))))),
+      div(class = "award-note",
+          if (!has_cats) paste0("The category breakdown for ", yr, " appears once build_seasons.R is re-run. "),
+          "Misc. covers fumbles, return touchdowns and the team-loss point; Special Teams is kicking and punting. ",
+          "D/ST units are scored as a whole."))
+}
+
+# Franchise records: the site's boards, counting only what happened for this franchise
+fr_card <- function(title, subtitle, body, note = NULL) {
+  div(class = "award-card",
+      div(class = "award-head",
+          div(class = "brand-lockup brand-sm",
+              span(class = "brand-year", SEASON),
+              span(class = "brand-text", "Evil Fantasy Football")),
+          div(class = "award-name", title),
+          div(class = "award-sub", subtitle)),
+      body,
+      if (!is.null(note)) div(class = "award-note", note))
+}
+
+team_records <- function(fr, post, acc, rec) {
+  mine <- function(df) filter(df, franchise == fr, post | season_type == "REG")
+  games <- mine(FR_GAMES)
+  nick  <- coalesce(TEAM_NICK[[fr]], fr)
+  yrs   <- function(a, b) hof_span(a, b)
+  dst_name <- function(df) mutate(df, name = paste(nick, "D/ST"), headshot = team_logo(fr),
+                                  first = unname(TEAM_LOC[team]), last = paste(nick, "D/ST"),
+                                  logo = TRUE)
+  
+  seasons <- games %>%
+    arrange(week) %>%
+    group_by(player_id, season) %>%
+    summarise(player_display_name = last(player_display_name), position = last(position),
+              headshot_url = last(headshot_url), games = n(), evil_pts = sum(evil_pts),
+              .groups = "drop")
+  season_meta <- function(df) paste0(df$position, " · ", df$season, " · ", df$games, " games")
+  
+  b_games <- games %>% top_games() %>%
+    transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts, pid = player_id,
+              record = is_rec(evil_pts, rec$game_max),
+              meta = paste0(position, " · ", season, " Week ", week))
+  b_seasons <- seasons %>% top_games() %>%
+    transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts, pid = player_id,
+              record = is_rec(evil_pts, rec$season_max), meta = season_meta(.))
+  b_careers <- games %>%
+    arrange(season, week) %>%
+    group_by(player_id) %>%
+    summarise(player_display_name = last(player_display_name), position = last(position),
+              headshot_url = last(headshot_url[!is.na(headshot_url)]), games = n(),
+              first_season = min(season), last_season = max(season), evil_pts = sum(evil_pts),
+              .groups = "drop") %>%
+    top_games() %>%
+    transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts, pid = player_id,
+              meta = paste0(position, " · ", yrs(first_season, last_season), " · ", games, " games"))
+  pq <- function(df, rec_val) {
+    mine(df) %>% top_games() %>%
+      transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts, pid = player_id,
+                record = is_rec(evil_pts, rec_val),
+                meta = paste0(position, " · ", season, " Week ", as.integer(week), " · ", qtr_label(qtr)))
+  }
+  b_goody <- seasons %>% arrange(evil_pts) %>% slice_head(n = 5) %>%
+    transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts, pid = player_id,
+              record = evil_pts <= rec$goody + 1e-6, meta = season_meta(.))
+  # Win counts: most Player of the Week wins / All-Evil selections with this franchise
+  count_board <- function(df, meta_fn) {
+    df %>%
+      arrange(season) %>%
+      group_by(player_id) %>%
+      summarise(player_display_name = last(player_display_name), position = last(position),
+                headshot_url = last(headshot_url[!is.na(headshot_url)]),
+                wins = n(), pts = sum(evil_pts), firsts = sum(tier %in% "first"),
+                seconds = sum(tier %in% "second"), first_season = min(season),
+                last_season = max(season), .groups = "drop") %>%
+      arrange(desc(wins), desc(pts)) %>% slice_head(n = 5) %>%
+      transmute(name = player_display_name, headshot = headshot_url, pts = wins, pid = player_id,
+                meta = meta_fn(.))
+  }
+  b_potw <- ALL_POTW %>% filter(franchise == fr) %>% mutate(tier = NA_character_) %>%
+    count_board(function(d) paste0(d$position, " · ", yrs(d$first_season, d$last_season)))
+  b_allevil <- acc %>% filter(award == "all_evil", franchise_of(team) == fr) %>%
+    count_board(function(d) paste0(d$position, " · ", d$firsts, "× 1st · ",
+                                   d$seconds, "× 2nd · ", yrs(d$first_season, d$last_season)))
+  dst <- mine(FR_DST)
+  b_dst_games <- dst %>% top_games() %>% dst_name() %>%
+    transmute(name, headshot, pts = evil_pts, first, last, logo,
+              meta = paste0(season, " Week ", week, " vs ", opp))
+  b_dst_seasons <- dst %>% group_by(season, team) %>%
+    summarise(games = n(), evil_pts = sum(evil_pts), .groups = "drop") %>%
+    top_games() %>% dst_name() %>%
+    transmute(name, headshot, pts = evil_pts, first, last, logo,
+              meta = paste0(season, " · ", games, " games"))
+  
+  pq_note <- if (length(OLD_FORMAT)) {
+    paste0("Re-run build_seasons.R to fill in every season; until then some older seasons only count ",
+           "plays that made the league-wide top 25.")
+  }
+  
+  div(class = "award-grid tm-records",
+      fr_card(nick, "Single Games", award_list(b_games)),
+      fr_card(nick, "Single Seasons", award_list(b_seasons),
+              note = "Only the games played for this franchise count toward a season."),
+      fr_card(nick, "Quarters", award_list(pq(FR_QUARTERS, rec$hot_hand)), note = pq_note),
+      fr_card(nick, "Plays", award_list(pq(FR_PLAYS, rec$play)),
+              note = paste(c("Plays with a blocked punt are excluded.", pq_note), collapse = " ")),
+      fr_card(nick, "Franchise Points Leaders", award_list(b_careers),
+              note = "Career evil points, counting only games played for this franchise."),
+      fr_card(nick, "Goody Two-Shoes", award_list(b_goody),
+              note = "Lowest season total with this franchise."),
+      fr_card(nick, "Player of the Week", award_list(b_potw, whole = TRUE),
+              note = "Most wins while playing for this franchise."),
+      fr_card(nick, "All-Evil Team", award_list(b_allevil, whole = TRUE),
+              note = "First and Second Team selections, credited to the team a player finished the season with."),
+      fr_card(nick, "D/ST Single Games", award_list(b_dst_games)),
+      fr_card(nick, "D/ST Single Seasons", award_list(b_dst_seasons)))
+}
+
+teams_page <- function() {
+  div(class = "ae-wrap",
+      div(class = "season-picker pl-search tm-pickers",
+          tags$label(`for` = "team_pick", "Team"),
+          selectizeInput("team_pick", label = NULL, choices = TEAM_CHOICES, width = "280px",
+                         options = list(placeholder = "Search for a team...",
+                                        onInitialize = I("function() { this.setValue(\"\"); }"))),
+          tags$label(`for` = "team_view", "Show"),
+          selectInput("team_view", label = NULL,
+                      choices = c("Season" = "season", "Franchise Records" = "records"),
+                      selectize = FALSE, width = "auto"),
+          conditionalPanel("input.team_view == 'season'", class = "tm-season",
+                           tags$label(`for` = "team_season", "Season"),
+                           selectInput("team_season", label = NULL, choices = SEASON_CHOICES,
+                                       selected = SEASON, selectize = FALSE, width = "auto"))),
+      uiOutput("team_page"))
+}
+
 award_list <- function(df, whole = FALSE) {
   if (!nrow(df)) return(leaderboard(df, whole = whole))
   tagList(
@@ -1150,7 +1506,7 @@ ui <- navbarPage(
   selected = "About",        # page shown when the app opens
   theme = bslib::bs_theme(version = 5, bg = "#0b0b0b", fg = "#ece3cf",
                           primary = "#8e1b1f"),
-
+  
   header = tagList(
     tags$head(
       # Updates the script year on a page's cards when its season dropdown changes
@@ -1177,8 +1533,9 @@ ui <- navbarPage(
       div(class = "brand-lockup brand-lg",
           span(class = "brand-year", SEASON),
           span(class = "brand-text", "Evil Fantasy Football")),
-      # Drop your helmet artwork at www/helmet.png and it will appear here
-      if (file.exists("www/helmet.png")) img(class = "hero-helmet", src = "helmet.png", alt = ""),
+      # Hero logo: meatball-sub football (efb.png with the white background removed)
+      if (file.exists("www/efb_logo.png")) img(class = "hero-logo", src = "efb_logo.png",
+                                               alt = "Evil Fantasy Football logo"),
       div(class = "hero-tagline", "May the worst team win."),
       div(class = "hero-controls",
           checkboxInput("include_post", "Include playoff games", value = FALSE),
@@ -1186,16 +1543,19 @@ ui <- navbarPage(
                paste0("Data through week ", latest_week, " \u00b7 How bad can they possibly be?")))
     )
   ),
-
+  
   footer = potw_footer(),
-
+  
   # About the league and the rules come first in the menu
   tabPanel("About", about_page()),
   tabPanel("How to Score", how_to_score_page()),
-
+  
   # Look up any player: career evil stats, awards and honors
   tabPanel("Players", players_page()),
-
+  
+  # Look up any team: a season's evil stats by player, or franchise records
+  tabPanel("Teams", teams_page()),
+  
   # Everyone, all positions combined
   tabPanel(
     "Award Race",
@@ -1210,10 +1570,10 @@ ui <- navbarPage(
         award_card("Goody Two-Shoes", "Least Evil Player",     "goody_all",  year_class = "yr-race",
                    note = "Lowest season total. The least evil player in football."))
   ),
-
+  
   # Weekly winners
   tabPanel("Player of the Week", potw_page()),
-
+  
   # The best team of evil: First and Second Team, lined up like a football team
   tabPanel(
     "All-Evil Team",
@@ -1221,7 +1581,7 @@ ui <- navbarPage(
         all_evil_pickers(),
         uiOutput("all_evil"))
   ),
-
+  
   # Who has won each award the most, across every season
   tabPanel(
     "Accolades",
@@ -1241,7 +1601,7 @@ ui <- navbarPage(
                "Ties go to the evil points from the games or seasons won ",
                "(the lowest total for Goody Two-Shoes)."))
   ),
-
+  
   # All-time boards since 1999
   tabPanel(
     "History",
@@ -1262,7 +1622,7 @@ ui <- navbarPage(
     div(class = "award-note history-note",
         paste0("Every season since 1999, including ", SEASON, " so far."))
   ),
-
+  
   # The Hall: inducted by score, fan vote and league champions, plus who is on track
   tabPanel("Hall of Fame", hall_of_fame_page())
 )
@@ -1270,18 +1630,18 @@ ui <- navbarPage(
 # ---- Server ----------------------------------------------------------------
 
 server <- function(input, output, session) {
-
+  
   reg_only <- function(df) {
     if (isTRUE(input$include_post)) df else filter(df, season_type == "REG")
   }
-
+  
   # ---- Season dropdowns (Award Race, All-Evil Team, Player of the Week) ----
   # Each page has its own dropdown; no dropdown (or none picked yet) = current season.
   pick_season <- function(x) if (is.null(x) || !nzchar(x)) SEASON else as.integer(x)
   race_data <- reactive(load_season(pick_season(input$season_race)))
   allevil_data <- reactive(load_season(pick_season(input$season_allevil)))
   potw_data <- reactive(load_season(pick_season(input$season_potw)))
-
+  
   for (pg in c("race", "potw")) {
     local({
       id <- paste0("season_", pg); cls <- paste0("yr-", pg)
@@ -1291,10 +1651,10 @@ server <- function(input, output, session) {
       })
     })
   }
-
+  
   # ---- Player of the Week ----
   output$potw_grid <- renderUI(potw_grid(potw_data()))
-
+  
   # ---- Award Race ----
   output$single_all <- renderUI({
     top_games(reg_only(race_data()$scored)) %>%
@@ -1303,7 +1663,7 @@ server <- function(input, output, session) {
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 Week ", week)) %>%
       award_list()
   })
-
+  
   output$total_all <- renderUI({
     top_totals(reg_only(race_data()$scored)) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
@@ -1311,7 +1671,7 @@ server <- function(input, output, session) {
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", games, " games")) %>%
       award_list()
   })
-
+  
   output$play_all <- renderUI({
     top_games(reg_only(race_data()$plays)) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
@@ -1320,7 +1680,7 @@ server <- function(input, output, session) {
                               " \u00b7 ", qtr_label(qtr))) %>%
       award_list()
   })
-
+  
   output$quarter_all <- renderUI({
     top_games(reg_only(race_data()$quarters)) %>%
       transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
@@ -1329,7 +1689,7 @@ server <- function(input, output, session) {
                               " \u00b7 ", qtr_label(qtr))) %>%
       award_list()
   })
-
+  
   # ---- Goody Two-Shoes: lowest season total ----
   output$goody_all <- renderUI({
     top_totals(reg_only(race_data()$scored), lowest = TRUE) %>%
@@ -1338,7 +1698,7 @@ server <- function(input, output, session) {
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", games, " games")) %>%
       award_list()
   })
-
+  
   # ---- Accolades: most wins of each award ----
   rec_now <- reactive(if (isTRUE(input$include_post)) REC$post else REC$reg)
   accolades <- reactive(if (isTRUE(input$include_post)) ACCOLADES$post else ACCOLADES$reg)
@@ -1350,7 +1710,7 @@ server <- function(input, output, session) {
       })
     })
   }
-
+  
   # ---- Players: search ----
   updateSelectizeInput(session, "player_pick",
                        choices = setNames(PLAYER_CHOICES$value, PLAYER_CHOICES$label),
@@ -1369,7 +1729,38 @@ server <- function(input, output, session) {
     }
     player_profile(pid, isTRUE(input$include_post), accolades())
   })
-
+  
+  # ---- Teams: a season, or franchise records ----
+  # The Season dropdown only lists seasons the chosen franchise played
+  observeEvent(input$team_pick, {
+    fr <- input$team_pick
+    if (is.null(fr) || !nzchar(fr)) return()
+    yrs <- team_seasons(fr)
+    keep <- if (isTRUE(as.integer(input$team_season) %in% yrs)) input$team_season else yrs[1]
+    updateSelectInput(session, "team_season",
+                      choices = setNames(yrs, if_else(yrs == SEASON, paste0(yrs, " (current)"),
+                                                      as.character(yrs))),
+                      selected = keep)
+  })
+  output$team_page <- renderUI({
+    fr <- input$team_pick
+    if (is.null(fr) || !nzchar(fr)) {
+      return(div(class = "lb-empty", "Search for a team to see its players' evil stats and franchise records."))
+    }
+    post <- isTRUE(input$include_post)
+    if (identical(input$team_view, "records")) {
+      tagList(
+        div(class = "award-card ae-card pl-card",
+            team_head(fr, TEAMS$team_name[match(fr, TEAMS$team)],
+                      paste0("Franchise records · ", min(team_seasons(fr)), "–", SEASON,
+                             if (post) " · with playoffs" else " · regular season"))),
+        team_records(fr, post, accolades(), rec_now()))
+    } else {
+      yr <- pick_season(input$team_season)
+      team_season_card(fr, yr, post)
+    }
+  })
+  
   # ---- History (all-time, 1999 onward + current season) ----
   HIST_COLS <- c("season", "week", "season_type", "qtr", "player_id", "player_display_name",
                  "position", "team", "headshot_url", "evil_pts")
@@ -1380,7 +1771,7 @@ server <- function(input, output, session) {
   hist_board <- function(past, current) {
     bind_rows(hist_cols(past), hist_cols(current)) %>% reg_only() %>% top_games()
   }
-
+  
   output$hist_games <- renderUI({
     if (is.null(HISTORY)) return(history_missing())
     hist_board(HISTORY$games, scored) %>%
@@ -1389,7 +1780,7 @@ server <- function(input, output, session) {
                 meta = paste0(position, " \u00b7 ", team, " \u00b7 ", season, " Week ", week)) %>%
       award_list()
   })
-
+  
   output$hist_seasons <- renderUI({
     if (is.null(HISTORY)) return(history_missing())
     post <- isTRUE(input$include_post)
@@ -1402,7 +1793,7 @@ server <- function(input, output, session) {
                               " \u00b7 ", games, " games")) %>%
       award_list()
   })
-
+  
   output$hist_quarters <- renderUI({
     if (is.null(HISTORY)) return(history_missing())
     hist_board(HISTORY$quarters, quarter_scores) %>%
@@ -1412,7 +1803,7 @@ server <- function(input, output, session) {
                               as.integer(week), " \u00b7 ", qtr_label(qtr))) %>%
       award_list()
   })
-
+  
   output$hist_plays <- renderUI({
     if (is.null(HISTORY)) return(history_missing())
     hist_board(HISTORY$plays, play_scores) %>%
@@ -1422,7 +1813,7 @@ server <- function(input, output, session) {
                               as.integer(week), " \u00b7 ", qtr_label(qtr))) %>%
       award_list()
   })
-
+  
   # Best single games of each playoff round, since 1999
   ROUNDS <- c(wc = "Wild Card", div = "Divisional", conf = "Conference Championship", sb = "Super Bowl")
   for (id in names(ROUNDS)) {
@@ -1437,7 +1828,7 @@ server <- function(input, output, session) {
       })
     })
   }
-
+  
   output$hist_careers <- renderUI({
     if (is.null(HISTORY)) return(history_missing())
     if (is.null(HISTORY$careers_reg)) {
@@ -1455,7 +1846,7 @@ server <- function(input, output, session) {
                               " \u00b7 ", games, " games")) %>%
       award_list()
   })
-
+  
   # ---- All-Evil Team (First and Second Team, by season total) ----
   output$all_evil <- renderUI({
     b    <- allevil_data()
@@ -1467,5 +1858,8 @@ server <- function(input, output, session) {
     }
   })
 }
+
+# Save any newly computed past-season results for the next start
+if (.derived_dirty) write_cache(.derived, DERIVED_FILE)
 
 shinyApp(ui, server)

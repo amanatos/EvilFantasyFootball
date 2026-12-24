@@ -47,23 +47,27 @@ score_games <- function(stats, schedule) {
   games <- schedule %>%
     select(game_id, home_team, result) %>%
     filter(!is.na(result))
-
+  
   stats %>%
     inner_join(games, by = "game_id") %>%
     mutate(
       across(all_of(STAT_COLS), ~ replace_na(.x, 0)),
       loss = as.integer((team == home_team & result < 0) |
                           (team != home_team & result > 0)),
-      evil_pts =
-        (attempts - completions) - 0.04 * passing_yards - 4 * passing_tds -
-        passing_2pt_conversions + 10 * passing_interceptions + 2 * sacks_suffered +
-        carries - 0.25 * rushing_yards - 2 * rushing_tds - rushing_2pt_conversions +
-        3 * targets - 3 * receptions - 0.05 * receiving_yards - 2 * receiving_tds -
-        receiving_2pt_conversions + 5 * fumbles_total + 10 * fumbles_lost_total +
-        fg_missed + 10 * fg_missed_0_19 + 10 * fg_missed_20_29 +
+      # The formula in the same groups as the How to Score page (the Teams page
+      # shows each one). Return TDs and the team-loss point count as Miscellaneous;
+      # kicking and punting are Special Teams.
+      pass_pts = (attempts - completions) - 0.04 * passing_yards - 4 * passing_tds -
+        passing_2pt_conversions + 10 * passing_interceptions + 2 * sacks_suffered,
+      rush_pts = carries - 0.25 * rushing_yards - 2 * rushing_tds - rushing_2pt_conversions,
+      rec_pts  = 3 * targets - 3 * receptions - 0.05 * receiving_yards - 2 * receiving_tds -
+        receiving_2pt_conversions,
+      misc_pts = 5 * fumbles_total + 10 * fumbles_lost_total - 6 * special_teams_tds -
+        6 * fumble_recovery_tds + loss,
+      st_pts   = fg_missed + 10 * fg_missed_0_19 + 10 * fg_missed_20_29 +
         10 * fg_missed_30_39 + 10 * fg_missed_40_49 + 5 * fg_missed_50_59 +
-        3 * fg_missed_60_ + 5 * pat_missed - 6 * special_teams_tds -
-        6 * fumble_recovery_tds + loss + 25 * pt_blocked
+        3 * fg_missed_60_ + 5 * pat_missed + 25 * pt_blocked,
+      evil_pts = pass_pts + rush_pts + rec_pts + misc_pts + st_pts
     ) %>%
     filter(position %in% POSITIONS)
 }
@@ -132,14 +136,14 @@ play_events <- function(pbp) {
   valid <- pbp %>% filter(!is.na(play_type), play_type != "no_play")
   reg   <- valid %>% filter(is.na(two_point_attempt) | two_point_attempt == 0)
   twopt <- valid %>% filter(two_point_attempt == 1)
-
+  
   ev <- function(df, id, name, team, stat, value = 1) {
     df %>%
       transmute(game_id, play_id, qtr, week, season_type,
                 team = {{ team }}, player_id = {{ id }}, stat = stat, value = {{ value }}) %>%
       filter(!is.na(player_id), !is.na(value))
   }
-
+  
   pass_plays <- reg %>% filter(play_type %in% c("pass", "qb_spike"))
   # an interception also counts as an incompletion (attempts - completions)
   inc  <- pass_plays %>% filter(incomplete_pass == 1 | interception == 1) %>% ev(passer_player_id, passer_player_name, posteam, "inc")
@@ -148,21 +152,21 @@ play_events <- function(pbp) {
   int  <- pass_plays %>% filter(interception == 1)   %>% ev(passer_player_id, passer_player_name, posteam, "int")
   sk   <- pass_plays %>% filter(sack == 1)           %>% ev(passer_player_id, passer_player_name, posteam, "sk")
   p2pc <- twopt %>% filter(two_point_conv_result == "success", play_type == "pass") %>% ev(passer_player_id, passer_player_name, posteam, "p2pc")
-
+  
   rush_plays <- reg %>% filter(play_type %in% c("run", "qb_kneel")) %>%
     mutate(rid = coalesce(rusher_player_id, passer_player_id), rname = coalesce(rusher_player_name, passer_player_name))
   ra   <- rush_plays %>% ev(rid, rname, posteam, "ra")
   ry   <- rush_plays %>% ev(rid, rname, posteam, "ry", rushing_yards)
   rtd  <- rush_plays %>% filter(rush_touchdown == 1) %>% ev(rid, rname, posteam, "rtd")
   p2pr <- twopt %>% filter(two_point_conv_result == "success", play_type == "run") %>% ev(rusher_player_id, rusher_player_name, posteam, "p2pr")
-
+  
   tgt   <- pass_plays %>% filter(!is.na(receiver_player_id), sack == 0 | is.na(sack))
   ret   <- tgt %>% ev(receiver_player_id, receiver_player_name, posteam, "ret")
   rec   <- tgt %>% filter(complete_pass == 1)  %>% ev(receiver_player_id, receiver_player_name, posteam, "rec")
   rey   <- tgt %>% filter(complete_pass == 1)  %>% ev(receiver_player_id, receiver_player_name, posteam, "rey", receiving_yards)
   retd  <- tgt %>% filter(pass_touchdown == 1) %>% ev(receiver_player_id, receiver_player_name, posteam, "retd")
   p2pre <- twopt %>% filter(two_point_conv_result == "success", play_type == "pass") %>% ev(receiver_player_id, receiver_player_name, posteam, "p2pre")
-
+  
   # missed FGs (blocked FGs count as misses); distance buckets stack on the flat miss
   fgm <- valid %>% filter(field_goal_attempt == 1, field_goal_result %in% c("missed", "blocked")) %>%
     mutate(dist = coalesce(kick_distance, yardline_100 + 17),
@@ -174,7 +178,7 @@ play_events <- function(pbp) {
   patm <- valid %>% filter(extra_point_attempt == 1, extra_point_result %in% c("failed", "blocked")) %>%
     ev(kicker_player_id, kicker_player_name, posteam, "patm")
   ptb  <- valid %>% filter(punt_blocked == 1) %>% ev(punter_player_id, punter_player_name, posteam, "ptb")
-
+  
   # fumbles (up to two fumblers per play) and fumbles lost
   fum_long <- bind_rows(
     valid %>% filter(!is.na(fumbled_1_player_id)) %>%
@@ -186,13 +190,13 @@ play_events <- function(pbp) {
                 lost = !is.na(fumble_recovery_2_team) & fumble_recovery_2_team != fumbled_2_team))
   fum  <- fum_long %>% mutate(stat = "fum", value = 1) %>% select(-lost)
   fuml <- fum_long %>% filter(lost) %>% mutate(stat = "fuml", value = 1) %>% select(-lost)
-
+  
   # return TDs
   ret_td <- classify_return_tds(valid) %>%
     transmute(game_id, play_id, qtr, week, season_type, team = td_team,
               player_id = td_player_id, stat, value = 1) %>%
     filter(!is.na(player_id))
-
+  
   bind_rows(inc, py, ptd, int, sk, p2pc, ra, ry, rtd, p2pr, ret, rec, rey, retd, p2pre,
             fgm_flat, fgm_bkt, patm, ptb, fum, fuml, ret_td) %>%
     mutate(points = value * unname(PLAY_W[stat]))
@@ -207,17 +211,17 @@ score_plays <- function(pbp, stats, season) {
     filter(position %in% POSITIONS) %>%
     distinct(player_id, .keep_all = TRUE) %>%
     select(player_id, player_display_name, position, headshot_url)
-
+  
   events <- play_events(pbp) %>%
     inner_join(player_lookup, by = "player_id")
   stopifnot(!anyNA(events$points))
-
+  
   # Blocked punts are a flat 25 and swamp everything else, so plays containing
   # one are left out of the play awards. They still count for quarters.
   blocked_punt_plays <- pbp %>%
     filter(punt_blocked == 1) %>%
     distinct(game_id, play_id)
-
+  
   plays <- events %>%
     group_by(game_id, play_id, player_id) %>%
     summarise(
@@ -229,7 +233,7 @@ score_plays <- function(pbp, stats, season) {
     anti_join(blocked_punt_plays, by = c("game_id", "play_id")) %>%
     left_join(pbp %>% select(game_id, play_id, desc), by = c("game_id", "play_id")) %>%
     mutate(season = .env$season)
-
+  
   quarters <- events %>%
     group_by(game_id, qtr, player_id) %>%
     summarise(
@@ -239,7 +243,7 @@ score_plays <- function(pbp, stats, season) {
       season_type = first(season_type), evil_pts = sum(points), .groups = "drop"
     ) %>%
     mutate(season = .env$season)
-
+  
   list(plays = plays, quarters = quarters)
 }
 
@@ -307,7 +311,7 @@ ya_points <- function(ya) {
 score_dst <- function(pbp, schedule) {
   valid <- pbp %>% filter(!is.na(play_type), play_type != "no_play")
   reg   <- valid %>% filter(is.na(two_point_attempt) | two_point_attempt == 0)
-
+  
   games <- schedule %>%
     filter(!is.na(result)) %>%
     mutate(season_type = if_else(game_type == "REG", "REG", "POST"))
@@ -316,12 +320,12 @@ score_dst <- function(pbp, schedule) {
                         pf = home_score, pa = away_score),
     games %>% transmute(game_id, season, week, season_type, team = away_team, opp = home_team,
                         pf = away_score, pa = home_score))
-
+  
   tev <- function(df, team, stat) {
     df %>% transmute(game_id, team = {{ team }}, stat = stat) %>% filter(!is.na(team))
   }
   ret_td <- classify_return_tds(valid) %>% filter(stat != "ftd")   # FTD is an offense stat
-
+  
   events <- bind_rows(
     reg %>% filter(sack == 1)         %>% tev(defteam, "d_sk"),
     reg %>% filter(interception == 1) %>% tev(defteam, "d_int"),
@@ -339,13 +343,13 @@ score_dst <- function(pbp, schedule) {
   ) %>%
     count(game_id, team, stat) %>%
     pivot_wider(names_from = stat, values_from = n, values_fill = 0)
-
+  
   # Yards the opponent's offense gained
   off_yards <- reg %>%
     filter(play_type %in% c("pass", "run", "qb_kneel", "qb_spike")) %>%
     group_by(game_id, opp = posteam) %>%
     summarise(ya = sum(yards_gained, na.rm = TRUE), .groups = "drop")
-
+  
   out <- team_games %>%
     left_join(events, by = c("game_id", "team")) %>%
     left_join(off_yards, by = c("game_id", "opp"))
