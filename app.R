@@ -33,7 +33,7 @@ live_age <- if (live_ok) difftime(Sys.time(), live$built, units = "hours") else 
 if (!live_ok || live_age >= LIVE_TTL_HOURS) {
   fresh <- tryCatch({
     stats    <- load_player_stats(seasons = SEASON) %>% prep_stats()
-    schedule <- load_schedules(seasons = SEASON)
+    schedule <- load_schedule_season(SEASON)
     pbp      <- load_pbp_season(SEASON)
     list(season = SEASON, scoring = SCORING_HASH, built = Sys.time(),
          scored = score_games(stats, schedule), schedule = schedule,
@@ -55,6 +55,8 @@ if (!live_ok || live_age >= LIVE_TTL_HOURS) {
 
 schedule <- live$schedule
 scored   <- live$scored
+# A copy saved before the app knew about PPR (only used when the download fails)
+if (!"ppr_pts" %in% names(scored)) scored <- add_ppr(scored)
 
 # A regular-season week counts as finished only when every game in it is final,
 # so Player of the Week isn't crowned after the Thursday game.
@@ -139,6 +141,10 @@ load_season <- function(yr) {
   if (is.null(.season_cache[[key]])) {
     b <- readRDS(file.path("season_data", sprintf("season_%d.rds", yr)))
     b$dst <- dress_dst(b$dst)
+    # Files from before build_seasons.R saved PPR scores
+    if (!"ppr_pts" %in% names(b$scored)) {
+      b$scored <- mutate(b$scored, ppr_pts = NA_real_, passing_yards = NA_real_, chances = NA_real_)
+    }
     .season_cache[[key]] <- b
   }
   .season_cache[[key]]
@@ -203,7 +209,21 @@ hof_badge <- function(pid) {
     if (pid %in% HOF_IDS) span(class = "hof-badge", "\u2605 HOF"),
     # Red badge: a non-quarterback who has won Player of the Week
     if (pid %in% NONQB_IDS) span(class = "hof-badge club-badge", "NON-QB CLUB"),
+    thanos_icons(pid),
     fr_logos(pid))
+}
+# Thanos icon for everyone in the Thanos Club, and the gauntlet for whoever's career is
+# closest to equilibrium right now (both are filled in by the Thanos Club section)
+thanos_icons <- function(pid) {
+  if (!has_pid(pid)) return(NULL)
+  tagList(
+    if (pid %in% THANOS_IDS) {
+      img(class = "fr-badge", src = "thanos_icon.png", alt = "Thanos Club", title = "Thanos Club")
+    },
+    if (pid %in% GAUNTLET_ID) {
+      img(class = "fr-badge", src = "gauntlet_icon.png", alt = "Infinity Gauntlet",
+          title = "Holds the gauntlet: closest career to equilibrium")
+    })
 }
 # Team logo for each franchise whose all-time evil points leader this player is
 # (FR_LEADERS is filled in by the Teams section)
@@ -595,6 +615,7 @@ about_page <- function() {
                 tags$li(tags$b("Jalen Hurts Play of the Year"), " \u2013 the most evil single play."),
                 tags$li(tags$b("Carson Palmer Hot Hand Award"), " \u2013 the most evil single quarter."),
                 tags$li(tags$b("Goody Two-Shoes"), " \u2013 the player with the fewest evil points all season."),
+                tags$li(tags$b("Thanos's Strongest Soldier Award"), " \u2013 the player whose evil points and ESPN PPR points are closest to equal over the season."),
                 tags$li(tags$b("Player of the Week"), " \u2013 the week's most evil single-game score.")
               ),
               p(class = "prose-kicker", "May the worst team win.")),
@@ -699,11 +720,53 @@ all_evil_card <- function(title, t, season) {
           div(class = "ae-spec", tile("K", "K"), tile("P", "P"), tile("DST", "D/ST"))))
 }
 
+# ---- Equilibrium: evil points vs. ESPN PPR points --------------------------------
+# A Thanos Game or Thanos Season is one where a player's evil and PPR points are
+# exactly equal (0-0 doesn't count). Thanos's Strongest Soldier Award ("equilibrium" in
+# the code) goes to whoever comes closest over a season. Points are added up in whole
+# hundredths, so a tie is exact.
+
+# Season minimums, so small samples don't count: games and PPR points, plus passing
+# yards (QB) or carries + targets (RB, WR, TE). They grow week by week during a season.
+EQ_MIN <- c(games = 8, ppr = 50, QB = 1500, RB = 100, WR = 50, TE = 50)
+EQ_CAREER_GAMES <- 50      # career minimum (regular season games)
+
+# One row per player for one season: evil, PPR and the gap (evil minus PPR), closest first
+season_balance <- function(b, post = FALSE) {
+  share <- mean(b$reg_weeks$done)   # how much of the season has been played
+  b$scored %>%
+    filter(post | season_type == "REG", !is.na(evil_pts), !is.na(ppr_pts)) %>%
+    arrange(week) %>%
+    group_by(player_id) %>%
+    summarise(season = b$season, player_display_name = last(player_display_name),
+              position = last(position), team = last(team), headshot_url = last(headshot_url),
+              games = n(), pass_yds = sum(passing_yards), chances = sum(chances),
+              evil = sum(round(100 * evil_pts)), ppr = sum(round(100 * ppr_pts)), .groups = "drop") %>%
+    mutate(gap = (evil - ppr) / 100, evil = evil / 100, ppr = ppr / 100,
+           no_targets = position %in% c("RB", "WR", "TE") & b$season %in% NO_TARGET_SEASONS,
+           enough = games >= EQ_MIN[["games"]] * share & ppr >= EQ_MIN[["ppr"]] * share &
+             case_when(position == "QB" ~ pass_yds >= EQ_MIN[["QB"]] * share,
+                       position %in% c("RB", "WR", "TE") ~
+                         chances >= unname(EQ_MIN[position]) * share,
+                       TRUE ~ TRUE),
+           eligible = enough & !no_targets & !(evil == 0 & ppr == 0)) %>%
+    arrange(abs(gap), desc(ppr))
+}
+
+# The Strongest Soldier race. evil_pts holds the size of the gap, which is what the
+# award is decided on.
+equilibrium_race <- function(b, post = FALSE) {
+  season_balance(b, post) %>%
+    filter(eligible) %>%
+    mutate(evil_pts = abs(gap))
+}
+
 # ---- Accolades: who has won each award the most ---------------------------------
 # Every season (the current one as it stands) is scored for the Award Race winners,
 # the weekly Player of the Week winners and the All-Evil selections. Players are
 # then ranked by how many they have; ties go to the evil points from the games or
-# seasons they won them in (for Goody Two-Shoes the lowest total wins the tie).
+# seasons they won them in (for Goody Two-Shoes the lowest total wins the tie, and
+# for Thanos's Strongest Soldier the smallest total gap).
 
 season_accolades <- function(b, post) {
   rg   <- function(df) if (post) df else filter(df, season_type == "REG")
@@ -727,6 +790,7 @@ season_accolades <- function(b, post) {
     one(arrange(rg(b$plays), desc(evil_pts)),           "play"),
     one(arrange(rg(b$quarters), desc(evil_pts)),        "hot_hand"),
     one(top_totals(sc, n = 1, lowest = TRUE),           "goody"),
+    one(equilibrium_race(b, post),                      "equilibrium"),
     keep(filter(picks, position != "DST"), "all_evil"),
     keep(filter(picks, position == "DST"), "all_evil_dst")
   )
@@ -789,6 +853,46 @@ NONQB_WINS <- ALL_POTW %>%
   filter(position != "QB") %>% arrange(season, week)
 NONQB_IDS <- unique(NONQB_WINS$player_id)
 
+# ---- The Thanos Club --------------------------------------------------------------
+# Every quarterback with a Thanos Game (playoffs included), everyone with a Thanos
+# Season (regular season, finished seasons only), and the closest career.
+THANOS_QB <- per_season("thanos_qb", function(b) {
+  b$scored %>%
+    filter(position == "QB", round(100 * evil_pts) == round(100 * ppr_pts),
+           round(100 * ppr_pts) != 0) %>%
+    select(season, week, season_type, player_id, player_display_name, position, team,
+           headshot_url, evil_pts)
+}) %>% arrange(season, week)
+
+BALANCE <- per_season("balance", season_balance)
+
+THANOS_SEASONS <- BALANCE %>%
+  filter(eligible, gap == 0, season != SEASON | all(CURRENT$reg_weeks$done)) %>%
+  arrange(season)
+
+# Careers since 1999. RBs, WRs and TEs who played in a season without targets are
+# left out, because their career evil total is wrong.
+CLOSEST_CAREER <- BALANCE %>%
+  arrange(season) %>%
+  group_by(player_id) %>%
+  summarise(player_display_name = last(player_display_name), position = last(position),
+            team = last(team), headshot_url = last(headshot_url[!is.na(headshot_url)]),
+            first_season = min(season), last_season = max(season), games = sum(games),
+            evil = sum(round(100 * evil)), ppr = sum(round(100 * ppr)),
+            no_targets = any(season %in% NO_TARGET_SEASONS), .groups = "drop") %>%
+  filter(games >= EQ_CAREER_GAMES, !(position %in% c("RB", "WR", "TE") & no_targets)) %>%
+  mutate(gap = (evil - ppr) / 100, evil = evil / 100, ppr = ppr / 100) %>%
+  arrange(abs(gap), desc(ppr)) %>%
+  slice_head(n = 1)
+
+# FALSE until build_seasons.R has added PPR scores to every past season
+THANOS_READY <- all(PAST_SEASONS %in% BALANCE$season)
+
+# Everyone in the club: they get the Thanos icon next to their name
+THANOS_IDS <- if (THANOS_READY) unique(c(THANOS_SEASONS$player_id, THANOS_QB$player_id)) else character()
+# Whoever holds the gauntlet: it moves by itself when someone else gets closer
+GAUNTLET_ID <- if (THANOS_READY) CLOSEST_CAREER$player_id else character()
+
 # ---- Hall of Fame ---------------------------------------------------------------
 # Ways in:
 #   1. By the numbers: retired, and an All-Evil score at or above the bar.
@@ -827,6 +931,72 @@ nonqb_blurb <- function() {
   div(class = "prose",
       p("Quarterbacks have won almost every single Evil Fantasy Football Player of the Week. These ",
         nrow(NONQB_WINS), " players are the only listed non-QBs ever to claim the award."))
+}
+
+# The blurb at the top of the Thanos Club card. Edit the text freely.
+thanos_blurb <- function() {
+  div(class = "prose",
+      p("Perfectly balanced, as all things should be. A ", tags$b("Thanos Game"), " is when a player's evil ",
+        "points and ESPN PPR points are exactly the same. Quarterbacks almost never do it, and ",
+        "doing it over a whole season is rarer still."))
+}
+
+# The Thanos Club card: Thanos Seasons, quarterback Thanos Games and the closest career
+thanos_club <- function() {
+  if (!THANOS_READY) {
+    return(div(class = "lb-empty", "Run build_seasons.R once to add PPR scores to past seasons."))
+  }
+  season_tiles <- lapply(seq_len(nrow(THANOS_SEASONS)), function(i) {
+    r <- THANOS_SEASONS[i, ]
+    hof_tile(r$player_display_name, r$headshot_url, "THANOS SEASON",
+             paste0(r$position, " \u00b7 ", r$team),
+             paste0(r$season, " \u00b7 ", fmt_pts(r$evil), " pts"),
+             pid = r$player_id, purple = TRUE)
+  })
+  qb_tiles <- lapply(seq_len(nrow(THANOS_QB)), function(i) {
+    r <- THANOS_QB[i, ]
+    hof_tile(r$player_display_name, r$headshot_url, "THANOS GAME",
+             paste0(r$position, " \u00b7 ", r$team),
+             paste0(r$season, " Week ", r$week, " \u00b7 ", fmt_pts(r$evil_pts)),
+             pid = r$player_id)
+  })
+  div(
+    class = "thanos-club",
+    thanos_blurb(),
+    div(class = "hof-group", "Thanos Seasons"),
+    hof_grid(season_tiles, "No one has had a Thanos Season yet."),
+    div(class = "hof-group", "Quarterback Thanos Games"),
+    hof_grid(qb_tiles, "No quarterback has had a Thanos Game yet."),
+    div(class = "hof-group", "Closest Career to Equilibrium"),
+    closest_career(),
+    div(class = "award-note",
+        paste0("Since 1999. Thanos Seasons need at least ", EQ_MIN[["games"]], " games, ", EQ_MIN[["ppr"]],
+               " PPR points and a regular workload. ",
+               "Careers need ", EQ_CAREER_GAMES, " regular season games. Running backs, receivers and tight ends ",
+               "are left out of ", min(NO_TARGET_SEASONS), "\u2013", max(NO_TARGET_SEASONS),
+               ", when targets weren't recorded, and so are their careers if they played in those years.")))
+}
+
+# The player whose career evil and PPR totals are closest
+closest_career <- function() {
+  r <- CLOSEST_CAREER
+  if (!nrow(r)) return(div(class = "lb-empty", "Nobody has played enough games yet."))
+  nm <- split_name(r$player_display_name)
+  div(class = "eq-career",
+      div(class = "pl-head",
+          pl_link(r$player_id, headshot_img(r$headshot_url, r$player_display_name, "pl-headshot", 150, 110)),
+          div(class = "pl-id",
+              div(class = "lb-name pl-name",
+                  pl_link(r$player_id,
+                          span(class = "lb-first", nm[1], hof_badge(r$player_id)),
+                          span(class = "lb-last", nm[2]))),
+              div(class = "pl-sub", paste0(r$position, " \u00b7 ", r$team, " \u00b7 ",
+                                           hof_span(r$first_season, r$last_season), " \u00b7 ",
+                                           r$games, " games")))),
+      div(class = "pl-stats",
+          stat_box("Evil pts", fmt_pts(r$evil)),
+          stat_box("Apart", fmt_pts(abs(r$gap))),
+          stat_box("PPR pts", fmt_pts(r$ppr))))
 }
 
 hof_blurb <- function() {
@@ -879,13 +1049,14 @@ HOF_CANDIDATES <- local({
 hof_span <- function(a, b) if_else(a == b, as.character(a), paste0(a, "\u2013", b))
 
 # One plaque in the Hall (reuses the All-Evil tile look)
-hof_tile <- function(name, headshot, chip, line1, line2 = "", pid = NA_character_, gold = FALSE) {
+hof_tile <- function(name, headshot, chip, line1, line2 = "", pid = NA_character_, gold = FALSE,
+                     purple = FALSE) {
   nm <- split_name(name)
-  div(class = paste("ae-tile hof-tile", if (gold) "hof-gold"),
+  div(class = paste("ae-tile hof-tile", if (gold) "hof-gold", if (purple) "hof-purple"),
       div(class = "ae-pos", chip),
       pl_link(pid, headshot_img(headshot, name, "ae-headshot", 92, 66)),
       div(class = "ae-name",
-          pl_link(pid, span(class = "ae-first", nm[1], fr_logos(pid)), span(class = "ae-last", nm[2]))),
+          pl_link(pid, span(class = "ae-first", nm[1], thanos_icons(pid), fr_logos(pid)), span(class = "ae-last", nm[2]))),
       div(class = "ae-meta", line1),
       if (nzchar(line2)) div(class = "ae-meta hof-meta2", line2))
 }
@@ -1028,7 +1199,10 @@ hall_of_fame_page <- function() {
                      paste0(r$position, " \u00b7 ", r$team),
                      paste0(r$season, " Week ", r$week, " \u00b7 ", fmt_pts(r$evil_pts), " pts"),
                      pid = r$player_id)
-          }), "No non-QB has won yet.")))
+          }), "No non-QB has won yet.")),
+      div(class = "award-card ae-card",
+          hof_head("The Thanos Club"),
+          thanos_club()))
 }
 
 # ---- Players: search any player ---------------------------------------------------
@@ -1093,9 +1267,11 @@ AWARD_LABELS <- c(potw = "Player of the Week",
                   play = "Jalen Hurts Play of the Year",
                   hot_hand = "Carson Palmer Hot Hand Award",
                   goody = "Goody Two-Shoes",
+                  equilibrium = "Thanos's Strongest Soldier Award",
                   first = "First Team All-Evil", second = "Second Team All-Evil")
 AWARD_SHORT <- c(potw = "POTW", performance = "Performance", villainous = "MVP",
                  play = "Play", hot_hand = "Hot Hand", goody = "Goody",
+                 equilibrium = "Strongest Soldier",
                  first = "1st Team", second = "2nd Team")
 
 # c(2008, 2008, 2010) -> "2008 ×2, 2010"
@@ -1568,7 +1744,10 @@ ui <- navbarPage(
         award_card("Carson Palmer", "Hot Hand Award",          "quarter_all", year_class = "yr-race",
                    note = "Most evil points in a single quarter."),
         award_card("Goody Two-Shoes", "Least Evil Player",     "goody_all",  year_class = "yr-race",
-                   note = "Lowest season total. The least evil player in football."))
+                   note = "Lowest season total. The least evil player in football."),
+        award_card("Thanos's", "Strongest Soldier Award", "equilibrium_all", year_class = "yr-race",
+                   note = paste0("Smallest gap between evil points and ESPN PPR points. A full season takes at least ",
+                                 EQ_MIN[["ppr"]], " PPR points and a regular workload.")))
   ),
   
   # Weekly winners
@@ -1592,6 +1771,7 @@ ui <- navbarPage(
         award_card("Jalen Hurts",         "Play of the Year",        "acc_play"),
         award_card("Carson Palmer",       "Hot Hand Award",          "acc_hot_hand"),
         award_card("Goody Two-Shoes",     "Least Evil Player",       "acc_goody"),
+        award_card("Thanos's",            "Strongest Soldier Award", "acc_equilibrium"),
         award_card("All-Evil Team",       "Most Selections",         "acc_all_evil",
                    note = "First and Second Team selections combined."),
         award_card("All-Evil D/ST",       "Most Selections",         "acc_all_evil_dst",
@@ -1599,7 +1779,7 @@ ui <- navbarPage(
     div(class = "award-note history-note",
         paste0("Wins since 1999, with ", SEASON, " counted as it stands. ",
                "Ties go to the evil points from the games or seasons won ",
-               "(the lowest total for Goody Two-Shoes)."))
+               "(the lowest total for Goody Two-Shoes, the smallest gap for Thanos's Strongest Soldier)."))
   ),
   
   # All-time boards since 1999
@@ -1699,14 +1879,35 @@ server <- function(input, output, session) {
       award_list()
   })
   
+  # ---- Thanos's Strongest Soldier: smallest gap between evil and PPR points ----
+  output$equilibrium_all <- renderUI({
+    b <- race_data()
+    if (all(is.na(b$scored$ppr_pts))) {
+      return(div(class = "lb-empty", "Run build_seasons.R once to add PPR scores to past seasons."))
+    }
+    if (b$season %in% NO_TARGET_SEASONS) {
+      note <- div(class = "award-note", "Quarterbacks and kickers only: targets weren't recorded this season.")
+    } else note <- NULL
+    tagList(
+      equilibrium_race(b, isTRUE(input$include_post)) %>%
+        slice_head(n = 5) %>%
+        transmute(name = player_display_name, headshot = headshot_url, pts = evil_pts,
+                  pid = player_id, record = gap == 0,   # a perfect tie can't be beaten
+                  meta = paste0(position, " \u00b7 ", team, " \u00b7 ", fmt_pts(evil), " evil, ",
+                                fmt_pts(ppr), " PPR")) %>%
+        award_list(),
+      note)
+  })
+  
   # ---- Accolades: most wins of each award ----
   rec_now <- reactive(if (isTRUE(input$include_post)) REC$post else REC$reg)
   accolades <- reactive(if (isTRUE(input$include_post)) ACCOLADES$post else ACCOLADES$reg)
-  for (key in c("potw", "performance", "villainous", "play", "hot_hand", "goody", "all_evil", "all_evil_dst")) {
+  for (key in c("potw", "performance", "villainous", "play", "hot_hand", "goody", "equilibrium",
+                "all_evil", "all_evil_dst")) {
     local({
       k <- key
       output[[paste0("acc_", k)]] <- renderUI({
-        accolade_board(accolades(), k, lowest = identical(k, "goody")) %>% award_list(whole = TRUE)
+        accolade_board(accolades(), k, lowest = k %in% c("goody", "equilibrium")) %>% award_list(whole = TRUE)
       })
     })
   }

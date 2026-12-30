@@ -8,10 +8,14 @@
 # when someone selects it. The current season is always computed live.
 #
 # It skips seasons that already have an up-to-date file, so re-running is cheap.
-# Files made by an older version of this script (before the Teams page) are
-# rebuilt automatically. After a season ends, bump LAST_SEASON and run it again
-# to add that season. To redo everything (e.g. after changing scoring.R), set
-# REBUILD <- TRUE.
+# Files made by an older version of this script are updated automatically. Updating
+# a format 2, 3 or 4 file redoes the box scores (ESPN PPR scores, team-loss point) and,
+# for seasons when the Raiders, Rams or Chargers had their old team codes (through
+# 2019), the D/ST scores. Only those seasons download play-by-play again. Each season
+# is saved as it finishes, so if it stops partway, just run it again.
+#
+# After a season ends, bump LAST_SEASON and run it again to add that season.
+# To redo everything (e.g. after changing scoring.R), set REBUILD <- TRUE.
 #
 # How to run: open this file in RStudio with the working directory set to the
 # EFBLive folder and click Source (or source("build_seasons.R")). The first run
@@ -28,30 +32,61 @@ LAST_SEASON  <- 2025   # last completed season; the app adds the current one liv
 REBUILD      <- FALSE  # TRUE = rebuild seasons that already have a file
 KEEP_PLAYS   <- 25     # plays / quarters kept per season and season type (the app shows the top 5)
 TEAM_KEEP    <- 5      # ...plus each team's best 5, for the franchise records on the Teams page
-FORMAT       <- 2      # bump when the file contents change; older files get rebuilt
+FORMAT       <- 5      # bump when the file contents change; older files get rebuilt
 
 dir.create("season_data", showWarnings = FALSE)
 
 GAME_COLS <- c("season", "week", "season_type", "player_id", "player_display_name",
                "position", "team", "headshot_url", "evil_pts",
                # evil points by category, for the Teams page
-               "pass_pts", "rush_pts", "rec_pts", "misc_pts", "st_pts")
+               "pass_pts", "rush_pts", "rec_pts", "misc_pts", "st_pts",
+               # ESPN PPR score and workload, for the Strongest Soldier award and Thanos Club
+               "ppr_pts", "passing_yards", "chances")
+
+DST_COLS <- c("season", "week", "season_type", "team", "opp", "player_id", "position", "evil_pts")
+
+# Score the defenses and make sure they matched up with the play-by-play. A defense that
+# didn't match shows 0 yards allowed. A few games have no play-by-play, so allow for those.
+score_dst_checked <- function(pbp, schedule, yr) {
+  dst <- score_dst(pbp, schedule)
+  unmatched <- sum(dst$ya == 0)
+  if (unmatched > 10) {
+    stop(unmatched, " D/ST games in ", yr, " didn't match the play-by-play, so nothing was saved for ", yr,
+         ". Make sure scoring.R is the latest version, restart R and run this again.")
+  }
+  dst
+}
 
 for (yr in FIRST_SEASON:LAST_SEASON) {
   out <- file.path("season_data", sprintf("season_%d.rds", yr))
-  if (file.exists(out) && !REBUILD && isTRUE(readRDS(out)$format >= FORMAT)) {
+  old <- if (file.exists(out) && !REBUILD) readRDS(out)
+  if (isTRUE(old$format >= FORMAT)) {
     message("Skipping ", yr, " (already built)")
     next
   }
   message("Scoring ", yr, " ...")
   
   stats    <- load_player_stats(seasons = yr) %>% prep_stats()
-  schedule <- load_schedules(seasons = yr)
+  schedule <- load_schedule_season(yr)
   scored   <- score_games(stats, schedule)
+  if (!nrow(scored)) stop("The ", yr, " player stats didn't download. Restart R and run this again.")
+  
+  # Update a recent file: the plays and quarters in it are still right
+  if (isTRUE(old$format %in% 2:4)) {
+    old$scored <- scored %>% select(all_of(GAME_COLS))
+    if (any(schedule$home_team != current_code(schedule$home_team))) {
+      old$dst <- score_dst_checked(load_pbp_season(yr), schedule, yr) %>% select(all_of(DST_COLS))
+      message("  Fixed the ", yr, " defenses")
+      gc(verbose = FALSE)
+    }
+    old$format <- FORMAT
+    saveRDS(old, out, compress = "xz")
+    next
+  }
   
   pbp <- load_pbp_season(yr)
   pp  <- score_plays(pbp, stats, yr)
-  dst <- score_dst(pbp, schedule)
+  dst <- score_dst_checked(pbp, schedule, yr)
   rm(pbp); gc(verbose = FALSE)
   
   # Plays and quarters only feed the top-5 boards, so keep the best per season
@@ -72,8 +107,7 @@ for (yr in FIRST_SEASON:LAST_SEASON) {
     format   = FORMAT,
     season   = yr,
     scored   = scored %>% select(all_of(GAME_COLS)),
-    dst      = dst %>% select(any_of(c("season", "week", "season_type", "team", "opp",
-                                       "player_id", "position", "evil_pts"))),
+    dst      = dst %>% select(all_of(DST_COLS)),
     plays    = keep_best(pp$plays),
     quarters = keep_best(pp$quarters),
     # a week is "done" once every regular-season game in it is final

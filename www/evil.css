@@ -946,6 +946,16 @@ body {
 .hof-tile.hof-gold .ae-first, .hof-tile.hof-gold .ae-last,
 .hof-tile.hof-gold .ae-meta, .hof-tile.hof-gold .hof-meta2 { color: #1a0d00; }
 
+/* Thanos Seasons (Hall of Fame): purple plaques */
+.hof-tile.hof-purple { background: var(--noise), linear-gradient(180deg, #6a3fa0, #2c1450); }
+.hof-tile.hof-purple .ae-pos { color: var(--eff-gold-hi); background: linear-gradient(180deg, #2a1247, #12061f); }
+
+.thanos-club .hof-grid { grid-template-columns: repeat(auto-fit, 118px); }   /* centers a short row */
+
+/* Closest Career to Equilibrium (Hall of Fame) */
+.eq-career { max-width: 620px; margin: 0 auto; }
+.eq-career .pl-stats { grid-template-columns: repeat(3, 1fr); }
+
 /* ---- Teams page ------------------------------------------------------------ */
 .tm-pickers { flex-wrap: wrap; row-gap: 10px; }
 .tm-pickers .selectize-control { min-width: 0; }

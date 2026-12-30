@@ -1,4 +1,4 @@
-# =============================================================================
+]# =============================================================================
 # Build the all-time History boards (run once, not part of the app)
 #
 # Scores every season from 1999 through last season with the same formula the
@@ -30,15 +30,15 @@ quarters <- list(); plays <- list(); all_games <- list()
 
 for (yr in FIRST_SEASON:LAST_SEASON) {
   message("Scoring ", yr, " ...")
-
+  
   stats    <- load_player_stats(seasons = yr) %>% prep_stats()
-  schedule <- load_schedules(seasons = yr)
+  schedule <- load_schedule_season(yr)
   scored   <- score_games(stats, schedule)
-
+  
   pbp  <- load_pbp_season(yr)
   pp   <- score_plays(pbp, stats, yr)
   rm(pbp); gc(verbose = FALSE)
-
+  
   # Keep each season's best (regular season and playoffs both; the app filters)
   games[[as.character(yr)]] <- bind_rows(
     scored %>% filter(season_type == "REG") %>% keep_top(),
@@ -46,15 +46,15 @@ for (yr in FIRST_SEASON:LAST_SEASON) {
   ) %>%
     select(season, week, season_type, game_id, player_id, player_display_name,
            position, team, headshot_url, evil_pts)
-
+  
   # Slim copy of every game, for career totals
   all_games[[as.character(yr)]] <- scored %>%
     select(season, week, season_type, player_id, player_display_name,
            position, team, headshot_url, evil_pts)
-
+  
   seasons_reg[[as.character(yr)]] <- season_totals(scored, post = FALSE) %>% keep_top()
   seasons_all[[as.character(yr)]] <- season_totals(scored, post = TRUE)  %>% keep_top()
-
+  
   quarters[[as.character(yr)]] <- bind_rows(
     pp$quarters %>% filter(season_type == "REG") %>% keep_top(),
     pp$quarters %>% filter(season_type != "REG") %>% keep_top()

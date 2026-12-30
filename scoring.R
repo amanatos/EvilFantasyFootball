@@ -19,8 +19,17 @@ STAT_COLS <- c(
   "receiving_2pt_conversions", "fumbles_total", "fumbles_lost_total",
   "fg_missed", "fg_missed_0_19", "fg_missed_20_29", "fg_missed_30_39",
   "fg_missed_40_49", "fg_missed_50_59", "fg_missed_60_", "pat_missed",
-  "special_teams_tds", "fumble_recovery_tds", "pt_blocked"
+  "special_teams_tds", "fumble_recovery_tds", "pt_blocked",
+  # only used for the ESPN PPR score
+  "fg_made_0_19", "fg_made_20_29", "fg_made_30_39", "fg_made_40_49",
+  "fg_made_50_59", "fg_made_60_", "pat_made"
 )
+
+# The player stats and play-by-play use a franchise's current code in every season,
+# but older schedules use the code from that year.
+current_code <- function(team) {
+  recode(team, STL = "LA", SD = "LAC", OAK = "LV")
+}
 
 # ---- Weekly box scores -------------------------------------------------------
 
@@ -46,7 +55,8 @@ prep_stats <- function(stats) {
 score_games <- function(stats, schedule) {
   games <- schedule %>%
     select(game_id, home_team, result) %>%
-    filter(!is.na(result))
+    filter(!is.na(result)) %>%
+    mutate(home_team = current_code(home_team))   # so `loss` is right for moved teams
   
   stats %>%
     inner_join(games, by = "game_id") %>%
@@ -69,8 +79,30 @@ score_games <- function(stats, schedule) {
         3 * fg_missed_60_ + 5 * pat_missed + 25 * pt_blocked,
       evil_pts = pass_pts + rush_pts + rec_pts + misc_pts + st_pts
     ) %>%
+    add_ppr() %>%
     filter(position %in% POSITIONS)
 }
+
+# ---- ESPN PPR score (Strongest Soldier and Thanos Club) ----------------------
+# The values in espn_ppr_scoring, plus -2 per fumble lost. Players get nothing for
+# return TDs. Also adds `chances` (carries + targets), used to skip small samples.
+add_ppr <- function(df) {
+  df %>%
+    mutate(
+      ppr_pts = 0.04 * passing_yards + 4 * passing_tds - 2 * passing_interceptions +
+        2 * passing_2pt_conversions +
+        0.1 * rushing_yards + 6 * rushing_tds + 2 * rushing_2pt_conversions +
+        0.1 * receiving_yards + receptions + 6 * receiving_tds + 2 * receiving_2pt_conversions +
+        3 * (fg_made_0_19 + fg_made_20_29 + fg_made_30_39) + 4 * fg_made_40_49 +
+        5 * fg_made_50_59 + 6 * fg_made_60_ + pat_made - fg_missed -
+        2 * fumbles_lost_total,
+      chances = carries + targets
+    )
+}
+
+# Targets are almost entirely missing from the data in these seasons, so the evil
+# scores of RBs, WRs and TEs are far too low to compare with PPR.
+NO_TARGET_SEASONS <- 2003:2008
 
 # ---- Play-by-play (plays and quarters) --------------------------------------
 #
@@ -112,6 +144,20 @@ load_pbp_season <- function(season) {
     sprintf("https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_%d.csv.gz", season),
     col_select = any_of(PBP_COLS), guess_max = 100000, show_col_types = FALSE
   )
+}
+
+# One season's schedule. When its download fails, load_schedules() returns an empty
+# table instead of stopping, so in that case read the same file straight from nflverse.
+load_schedule_season <- function(season) {
+  s <- suppressWarnings(load_schedules(seasons = season))
+  if (!nrow(s)) {
+    s <- readr::read_csv(
+      "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
+      guess_max = 100000, show_col_types = FALSE) %>%
+      filter(season == .env$season)
+  }
+  if (!nrow(s)) stop("The ", season, " schedule didn't download. Restart R and try again.")
+  s
 }
 
 # Every return / recovery touchdown, labelled by type (stat column).
@@ -319,7 +365,9 @@ score_dst <- function(pbp, schedule) {
     games %>% transmute(game_id, season, week, season_type, team = home_team, opp = away_team,
                         pf = home_score, pa = away_score),
     games %>% transmute(game_id, season, week, season_type, team = away_team, opp = home_team,
-                        pf = away_score, pa = home_score))
+                        pf = away_score, pa = home_score)) %>%
+    # Matched to the play-by-play on current codes; `team` and `opp` keep the old ones
+    mutate(team_now = current_code(team), opp_now = current_code(opp))
   
   tev <- function(df, team, stat) {
     df %>% transmute(game_id, team = {{ team }}, stat = stat) %>% filter(!is.na(team))
@@ -341,18 +389,19 @@ score_dst <- function(pbp, schedule) {
       tev(defteam, "d_1psf"),
     valid %>% filter(defensive_two_point_conv == 1) %>% tev(defteam, "d_2ptret")
   ) %>%
-    count(game_id, team, stat) %>%
+    count(game_id, team_now = current_code(team), stat) %>%
     pivot_wider(names_from = stat, values_from = n, values_fill = 0)
   
   # Yards the opponent's offense gained
   off_yards <- reg %>%
     filter(play_type %in% c("pass", "run", "qb_kneel", "qb_spike")) %>%
-    group_by(game_id, opp = posteam) %>%
+    group_by(game_id, opp_now = current_code(posteam)) %>%
     summarise(ya = sum(yards_gained, na.rm = TRUE), .groups = "drop")
   
   out <- team_games %>%
-    left_join(events, by = c("game_id", "team")) %>%
-    left_join(off_yards, by = c("game_id", "opp"))
+    left_join(events, by = c("game_id", "team_now")) %>%
+    left_join(off_yards, by = c("game_id", "opp_now")) %>%
+    select(-team_now, -opp_now)
   for (s in names(DST_W)) {
     if (!s %in% names(out)) out[[s]] <- 0
     out[[s]] <- replace_na(out[[s]], 0)
