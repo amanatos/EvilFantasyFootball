@@ -938,7 +938,7 @@ thanos_blurb <- function() {
   div(class = "prose",
       p("Perfectly balanced, as all things should be. A ", tags$b("Thanos Game"), " is when a player's evil ",
         "points and ESPN PPR points are exactly the same. Quarterbacks almost never do it, and ",
-        "doing it over a whole season is rarer still."))
+        "doing it over a whole season has only happened once."))
 }
 
 # The Thanos Club card: Thanos Seasons, quarterback Thanos Games and the closest career
@@ -970,11 +970,7 @@ thanos_club <- function() {
     div(class = "hof-group", "Closest Career to Equilibrium"),
     closest_career(),
     div(class = "award-note",
-        paste0("Since 1999. Thanos Seasons need at least ", EQ_MIN[["games"]], " games, ", EQ_MIN[["ppr"]],
-               " PPR points and a regular workload. ",
-               "Careers need ", EQ_CAREER_GAMES, " regular season games. Running backs, receivers and tight ends ",
-               "are left out of ", min(NO_TARGET_SEASONS), "\u2013", max(NO_TARGET_SEASONS),
-               ", when targets weren't recorded, and so are their careers if they played in those years.")))
+        paste0("Since 1999. Minimum 50 games played")))
 }
 
 # The player whose career evil and PPR totals are closest
@@ -1746,8 +1742,8 @@ ui <- navbarPage(
         award_card("Goody Two-Shoes", "Least Evil Player",     "goody_all",  year_class = "yr-race",
                    note = "Lowest season total. The least evil player in football."),
         award_card("Thanos's", "Strongest Soldier Award", "equilibrium_all", year_class = "yr-race",
-                   note = paste0("Smallest gap between evil points and ESPN PPR points. A full season takes at least ",
-                                 EQ_MIN[["ppr"]], " PPR points and a regular workload.")))
+                   note = paste0("Smallest gap between Evil points and ESPN PPR points. A full season takes at least ",
+                                 EQ_MIN[["ppr"]], " PPR points.")))
   ),
   
   # Weekly winners
